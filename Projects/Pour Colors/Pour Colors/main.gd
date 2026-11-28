@@ -13,14 +13,29 @@ const COLORS = [
 	Color(0.92, 0.92, 0.96),   # white
 ]
 const CAPACITY = 4
+const MAX_EXTRA_TUBES = 2
 const LIFT = 30.0
 const SCREEN_W = 720.0
 const BASE_H = 1280.0
 var SCREEN_H: float = 1280.0
 var extra_h: float = 0.0
 var top_pad: float = 60.0
+var moves: int = 0
+var par_moves: int = 1
+var win_stars: int = 0
+var best_stars: Dictionary = {}
+var combo: int = 0
+var last_combo_t: float = -100.0
+var popups: Array = []
 
 # levels and ads
+const AD_EVERY_N_LEVELS = 5
+const TEST_ADS = true   # keep true while testing, set false for the App Store build
+const INTERSTITIAL_ID_IOS = "ca-app-pub-8811953977011097/2938097365"
+const INTERSTITIAL_ID_ANDROID = ""   # fill in later if you ship on Android
+
+var interstitial_ad: InterstitialAd
+var ad_showing: bool = false
 const TOTAL_LEVELS = 200
 
 # links used by the settings screen. Leave a URL empty "" to show the
@@ -29,21 +44,21 @@ const PRIVACY_URL = ""
 const TERMS_URL = ""
 const RATE_URL = ""
 const SUPPORT_EMAIL = "deepamsharma668@gmail.com"
-const APP_VERSION = "1.0.0"
+const APP_VERSION = "1.0.1"
 
 # bottom tab bar
 const TAB_COLORS = [
 	Color(0.20, 0.85, 0.80),   # story
+	Color(1.00, 0.60, 0.30),   # themes
 	Color(0.40, 0.55, 1.00),   # settings
 ]
 const LB_UNLOCK_LEVEL = 20      # leaderboard opens after this many levels
-const WIN_DELAY_AVATAR = 4.4
 const TAB_BAR_COL = Color(0.04, 0.05, 0.14)
 
 # built-in text pages. REPLACE these with your real legal text.
-const DOC_PRIVACY = "Last updated: October 30, 2026\n\nPour Pop does not collect, store or share any personal information.\n\nThe game has no accounts, no ads, no in-app purchases and no analytics or tracking tools.\n\nYour game progress and settings are saved only on your device. They are never sent to us or to any third party. Deleting the app removes this data.\n\nWe do not sell personal data or share it with third parties.\n\nPour Pop does not collect personal information from anyone, including children under 13.\n\nIf our practices change, we will update this policy.\n\nQuestions? Contact Deepam Sharma at deepamsharma668@gmail.com"
-const DOC_TERMS = "Last updated: October 30, 2026\n\nBy installing or playing Pour Pop you agree to these terms.\n\n1. License: Deepam Sharma grants you a personal, non-exclusive, non-transferable license to use the game for your own non-commercial entertainment.\n\n2. You may not copy, modify, sell, redistribute or reverse engineer the game, or use it for any unlawful purpose.\n\n3. Your progress and settings are stored only on your device. Deleting the app removes them.\n\n4. The game is provided \"as is\" without warranties. To the extent permitted by law, we are not liable for indirect or consequential losses, loss of progress, or problems caused by your device.\n\n5. We may update these terms or the game at any time. Continuing to play means you accept the changes.\n\nContact: deepamsharma668@gmail.com"
-const DOC_ABOUT = "Pour Pop is a relaxing color-sorting puzzle.\n\nPour liquids, sand and gas between the bottles until every bottle holds just one color.\n\n100 levels are waiting for you, from easy to tricky.\n\nThank you for playing!"
+const DOC_PRIVACY = "Last updated: November 28, 2026\n\nPour Colors does not require an account. We do not collect your name, email or other personal details.\n\nAds: The game shows ads from Google AdMob. AdMob may collect your device advertising ID, IP address, device type and approximate location to show ads and measure results. See Google's privacy policy at policies.google.com/privacy\n\nIn the EEA, UK and Switzerland, we ask for your consent before showing personalized ads. On iPhone, we ask permission before tracking. You can change this in Settings > Privacy & Security > Tracking.\n\nYour progress and settings are saved only on your device. Deleting the app removes them.\n\nThe game has no in-app purchases. We do not sell your personal data.\n\nPour Colors is not directed to children under 13. We do not knowingly collect personal information from children under 13.\n\nQuestions? Deepam Sharma, deepamsharma668@gmail.com"
+const DOC_TERMS = "Last updated: November 28, 2026\n\nBy installing or playing Pour Colors you agree to these terms.\n\n1. License: Deepam Sharma grants you a personal, non-exclusive, non-transferable license to use the game for your own non-commercial entertainment.\n\n2. You may not copy, modify, sell, redistribute or reverse engineer the game. You may not use it for any unlawful purpose.\n\n3. Ads: The game is free and shows ads. Ads are provided by third parties. We are not responsible for the content of third-party ads or for sites and apps they link to. You may not click ads in an artificial or fraudulent way.\n\n4. Your progress and settings are stored only on your device. Deleting the app removes them.\n\n5. The game is provided \"as is\" without warranties. To the extent permitted by law, we are not liable for indirect or consequential losses, loss of progress, or problems caused by your device.\n\n6. We may update these terms or the game at any time. Continuing to play means you accept the changes.\n\nContact: deepamsharma668@gmail.com"
+const DOC_ABOUT = "Pour Colors is a relaxing color-sorting puzzle.\n\nPour liquids, sand and gas between the bottles until every bottle holds just one color.\n\n200 levels are waiting for you. Every level has its own twist, from easy to tricky.\n\nThe game is free to play and shows ads.\n\nThank you for playing!"
 
 # train-track map
 const STEP = 150.0              # distance between two levels on the map
@@ -136,6 +151,172 @@ var tab_rect := Rect2(180, 1128, 360, 124)
 
 # tab bar animation (0 = story, 1 = settings)
 var tab_pos: float = 0.0
+var theme_id: int = 0
+var theme_list: Array = []
+var theme_page: int = 0
+const THEMES_PER_PAGE = 6
+const STAR_KINDS = ["night", "city", "forest", "space", "aurora", "moon", "snow"]
+const MODE_SCALES = [
+	[0, 2, 4, 5, 7, 9, 11],   # 0 major
+	[0, 2, 3, 5, 7, 8, 10],   # 1 minor
+	[0, 2, 4, 6, 7, 9, 11],   # 2 lydian
+	[0, 2, 3, 5, 7, 9, 10],   # 3 dorian
+	[0, 2, 4, 5, 7, 9, 10],   # 4 mixolydian
+	[0, 1, 3, 5, 7, 8, 10],   # 5 phrygian
+]
+const THEMES = [
+	{"name": "Neon Night", "kind": "night",
+	 "c0": Color(0.09, 0.05, 0.27), "c1": Color(0.33, 0.11, 0.52), "c2": Color(0.04, 0.32, 0.55),
+	 "chords": [[261.63, 329.63, 392.00, 493.88], [220.00, 261.63, 329.63, 392.00],
+				[174.61, 261.63, 329.63, 440.00], [196.00, 293.66, 392.00, 493.88]],
+	 "mel": [659.25, 783.99, 880.0, 783.99, 1046.5, 880.0, 783.99, 659.25],
+	 "tone": 0.35, "hz": 1.0},
+	{"name": "Mountains", "kind": "mountains",
+	 "c0": Color(0.16, 0.22, 0.45), "c1": Color(0.55, 0.38, 0.55), "c2": Color(0.95, 0.62, 0.45),
+	 "chords": [[261.63, 329.63, 392.00, 493.88], [196.00, 246.94, 293.66, 392.00],
+				[220.00, 261.63, 329.63, 392.00], [174.61, 220.00, 261.63, 349.23]],
+	 "mel": [523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 523.25],
+	 "tone": 0.15, "hz": 0.9},
+	{"name": "Forest", "kind": "forest",
+	 "c0": Color(0.05, 0.16, 0.14), "c1": Color(0.08, 0.32, 0.22), "c2": Color(0.15, 0.45, 0.28),
+	 "chords": [[220.00, 261.63, 329.63, 392.00], [174.61, 220.00, 261.63, 349.23],
+				[261.63, 329.63, 392.00, 523.25], [196.00, 246.94, 293.66, 392.00]],
+	 "mel": [440.0, 523.25, 659.25, 523.25, 587.33, 523.25, 440.0, 392.0],
+	 "tone": 0.10, "hz": 0.8},
+	{"name": "City", "kind": "city",
+	 "c0": Color(0.06, 0.06, 0.16), "c1": Color(0.20, 0.10, 0.35), "c2": Color(0.55, 0.20, 0.45),
+	 "chords": [[164.81, 246.94, 329.63, 392.00], [130.81, 261.63, 329.63, 392.00],
+				[196.00, 246.94, 293.66, 392.00], [146.83, 220.00, 293.66, 369.99]],
+	 "mel": [659.25, 587.33, 493.88, 587.33, 739.99, 659.25, 587.33, 493.88],
+	 "tone": 0.60, "hz": 1.2},
+	{"name": "Beach", "kind": "beach",
+	 "c0": Color(0.10, 0.45, 0.75), "c1": Color(0.25, 0.70, 0.85), "c2": Color(0.98, 0.78, 0.50),
+	 "chords": [[293.66, 369.99, 440.00, 587.33], [246.94, 293.66, 369.99, 493.88],
+				[196.00, 246.94, 293.66, 392.00], [220.00, 277.18, 329.63, 440.00]],
+	 "mel": [587.33, 739.99, 880.0, 739.99, 987.77, 880.0, 739.99, 587.33],
+	 "tone": 0.20, "hz": 1.1},
+	{"name": "Desert", "kind": "desert",
+	 "c0": Color(0.25, 0.12, 0.30), "c1": Color(0.80, 0.35, 0.30), "c2": Color(0.98, 0.65, 0.30),
+	 "chords": [[164.81, 196.00, 246.94, 329.63], [174.61, 220.00, 261.63, 349.23],
+				[164.81, 196.00, 246.94, 329.63], [146.83, 174.61, 220.00, 293.66]],
+	 "mel": [659.25, 698.46, 659.25, 587.33, 659.25, 783.99, 698.46, 659.25],
+	 "tone": 0.45, "hz": 0.85},
+]
+const EXTRA_THEMES = [
+	# hills
+	["Spring Meadow", "hills", "#5aa9e6", "#a8e0a0", "#3f9b4a", 196.0, 0, 1.1],
+	["Green Valley", "hills", "#2e86ab", "#7fc8a9", "#2f6f3e", 174.6, 0, 1.0],
+	["Lavender Fields", "hills", "#6a4c93", "#b79ced", "#7a5195", 196.0, 3, 1.05],
+	["Autumn Hills", "hills", "#e07a5f", "#f2cc8f", "#a8573a", 164.8, 4, 0.9],
+	["Tea Gardens", "hills", "#4f9d69", "#a3d9a5", "#2d6a4f", 220.0, 0, 1.0],
+	["Rolling Plains", "hills", "#56a3d9", "#cde7b0", "#8aa24a", 146.8, 4, 1.0],
+	["Cherry Blossom", "hills", "#f4a6c0", "#fde2e4", "#c9748f", 220.0, 2, 1.2],
+	["Golden Harvest", "hills", "#f6b93b", "#f9e79f", "#b9770e", 130.8, 4, 0.95],
+	# peaks
+	["Alpine Dawn", "peaks", "#355c7d", "#c06c84", "#f8b195", 196.0, 0, 0.95],
+	["Himalaya", "peaks", "#1d3557", "#7aa6c2", "#e5eef4", 146.8, 3, 0.9],
+	["Rocky Pass", "peaks", "#4a4e69", "#9a8c98", "#c9ada7", 130.8, 1, 0.85],
+	["Glacier", "peaks", "#0b3c5d", "#5fa8d3", "#cae9ff", 174.6, 2, 1.1],
+	["Volcano Ridge", "peaks", "#2b0a0a", "#8b2a1a", "#f08a24", 110.0, 5, 0.8],
+	["Canyon", "peaks", "#6b2d2d", "#c1633a", "#f2b872", 123.5, 4, 0.85],
+	["Misty Peaks", "peaks", "#44566c", "#8fa6b5", "#d7e3ea", 164.8, 3, 1.0],
+	["Blue Ridge", "peaks", "#233d6b", "#4a76b8", "#9cc5e8", 185.0, 0, 1.0],
+	# skyline
+	["Tokyo Neon", "skyline", "#10002b", "#5a189a", "#ff2e93", 220.0, 1, 1.25],
+	["New York", "skyline", "#0b132b", "#3a506b", "#f4a259", 196.0, 3, 1.1],
+	["Cyber City", "skyline", "#03071e", "#240046", "#00f5d4", 207.7, 1, 1.3],
+	["Midnight Metro", "skyline", "#05050f", "#1b1b3a", "#693668", 164.8, 1, 1.15],
+	["Paris Dusk", "skyline", "#3d2c5e", "#c06c84", "#f7b267", 220.0, 0, 1.05],
+	["Dubai Gold", "skyline", "#1a1a2e", "#8a6d3b", "#ffd166", 185.0, 4, 1.1],
+	["Retro Wave", "skyline", "#1a0033", "#b5179e", "#ff9e00", 233.1, 3, 1.3],
+	["Rainy Downtown", "skyline", "#1c2331", "#3d4a5c", "#7b8da0", 146.8, 1, 1.0],
+	# ocean
+	["Tropical Lagoon", "ocean", "#00a8cc", "#5ed3d1", "#f9e79f", 220.0, 0, 1.15],
+	["Deep Sea Horizon", "ocean", "#03045e", "#0077b6", "#90e0ef", 130.8, 3, 0.85],
+	["Sunset Bay", "ocean", "#6a2c70", "#f08a5d", "#ffd166", 196.0, 2, 1.0],
+	["Coral Coast", "ocean", "#0096c7", "#ff8fa3", "#ffe5d9", 207.7, 0, 1.2],
+	["Stormy Sea", "ocean", "#22303c", "#3d5a6c", "#8aa0ad", 110.0, 5, 0.8],
+	["Arctic Sea", "ocean", "#12355b", "#5b9bd5", "#e3f2fd", 174.6, 2, 1.0],
+	["Moonlit Ocean", "ocean", "#0a1128", "#1c3d6e", "#7fb3d5", 164.8, 1, 0.95],
+	["Turquoise Cove", "ocean", "#0f8b8d", "#6fd6c8", "#f2e9c9", 196.0, 0, 1.15],
+	# dunes
+	["Sahara", "dunes", "#5c3d2e", "#e0a458", "#f6d186", 146.8, 5, 0.85],
+	["Red Mesa", "dunes", "#4a1c1c", "#b5442a", "#ee964b", 130.8, 4, 0.85],
+	["Golden Sands", "dunes", "#7a4e18", "#e6b450", "#fbe3a0", 174.6, 0, 0.95],
+	["Mars Dunes", "dunes", "#2a0f0a", "#8c3a22", "#e07b4a", 110.0, 5, 0.8],
+	["Oasis Dusk", "dunes", "#2d1e5a", "#a14a7b", "#f4a261", 164.8, 3, 0.95],
+	["Pink Desert", "dunes", "#5a2a5e", "#e07aa0", "#ffd3b6", 196.0, 2, 1.1],
+	["Dry Canyon", "dunes", "#3b2316", "#a0663a", "#d9a066", 123.5, 4, 0.85],
+	["White Sands", "dunes", "#3a5a8c", "#c9d6e8", "#f7f3e8", 220.0, 0, 1.1],
+	# pines
+	["Pine Woods", "pines", "#0b3d2e", "#1f7a55", "#7fc8a0", 174.6, 0, 0.9],
+	["Misty Forest", "pines", "#2c3e50", "#5d8a82", "#b8d4c8", 146.8, 3, 0.9],
+	["Enchanted Woods", "pines", "#1a0f3a", "#4a2c7a", "#58d6a0", 196.0, 2, 1.15],
+	["Autumn Forest", "pines", "#3d1c0a", "#a0522d", "#f0a830", 130.8, 4, 0.9],
+	["Redwood", "pines", "#2a1408", "#6b3a1e", "#b87a4a", 110.0, 3, 0.8],
+	["Frozen Forest", "pines", "#0f2c4a", "#4a7fa8", "#d8ecf8", 164.8, 2, 1.05],
+	["Dark Woods", "pines", "#050a0a", "#10302a", "#244f44", 110.0, 5, 0.8],
+	["Bamboo Grove", "pines", "#1c4a2a", "#5aa86a", "#d5ecb0", 220.0, 0, 1.1],
+	# space
+	["Deep Space", "space", "#000010", "#0a0a3a", "#1a1a6a", 110.0, 1, 0.9],
+	["Nebula", "space", "#10002a", "#5a1a8a", "#e0408a", 164.8, 2, 1.1],
+	["Galaxy", "space", "#050524", "#2a1a6a", "#4a7ae0", 196.0, 3, 1.05],
+	["Red Planet", "space", "#14050a", "#6a1a2a", "#e0603a", 123.5, 5, 0.85],
+	["Saturn Rings", "space", "#0a0a20", "#3a3a6a", "#e0c070", 174.6, 4, 1.0],
+	["Cosmic Dust", "space", "#0c0820", "#3a2a5a", "#a08ad0", 185.0, 3, 1.0],
+	["Supernova", "space", "#100008", "#7a1a3a", "#ffb84a", 146.8, 5, 0.9],
+	["Black Hole", "space", "#000000", "#150a2a", "#5a2a8a", 98.0, 1, 0.8],
+	# snow
+	["Winter Night", "snow", "#0a1a3a", "#2a4a7a", "#c8dcf0", 196.0, 2, 1.1],
+	["Snowy Village", "snow", "#1a2a4a", "#6a8ab0", "#f0f4fa", 220.0, 0, 1.15],
+	["Ice Kingdom", "snow", "#0a3a5a", "#5ac8e8", "#e8fbff", 233.1, 2, 1.25],
+	["Frozen Lake", "snow", "#1a3a5a", "#7aa8c8", "#dff0f8", 174.6, 3, 1.05],
+	["Blizzard", "snow", "#2a3440", "#6a7a8a", "#c8d2da", 130.8, 1, 0.9],
+	["Christmas Eve", "snow", "#0a1a2a", "#8a1a2a", "#f0f4f0", 196.0, 0, 1.2],
+	["Polar Day", "snow", "#4a90c8", "#a8d4f0", "#ffffff", 220.0, 0, 1.15],
+	["Frosty Pines", "snow", "#12304a", "#3a6a8a", "#b8d8e8", 164.8, 3, 1.0],
+	# rain
+	["Rainy Day", "rain", "#3a4a5a", "#6a7a8a", "#9aaaba", 146.8, 1, 0.95],
+	["Thunder Night", "rain", "#0a0a1a", "#2a2a4a", "#4a4a7a", 110.0, 5, 0.8],
+	["Monsoon", "rain", "#1a3a3a", "#3a6a6a", "#7aaaa0", 164.8, 3, 0.95],
+	["Drizzle", "rain", "#4a5a6a", "#8a9aaa", "#c0ccd6", 196.0, 3, 1.05],
+	["Storm Front", "rain", "#101a24", "#2a3a4a", "#506a7a", 123.5, 1, 0.85],
+	["Cloudy Evening", "rain", "#3a2a4a", "#7a5a7a", "#c09a9a", 174.6, 4, 1.0],
+	["Foggy Morning", "rain", "#5a6a74", "#a0aeb6", "#dfe6ea", 220.0, 2, 1.1],
+	["Gray Skies", "rain", "#2a2e34", "#5a6068", "#8a9098", 130.8, 1, 0.9],
+	# aurora
+	["Northern Lights", "aurora", "#020818", "#0a2a4a", "#20e0a0", 185.0, 2, 1.1],
+	["Green Aurora", "aurora", "#03140f", "#0a4a2a", "#50ff90", 196.0, 3, 1.1],
+	["Violet Aurora", "aurora", "#0a0220", "#2a1060", "#b070ff", 207.7, 2, 1.15],
+	["Arctic Night", "aurora", "#04101c", "#103050", "#60d0ff", 174.6, 3, 1.05],
+	["Polar Glow", "aurora", "#10061a", "#3a1050", "#ff70c0", 220.0, 0, 1.2],
+	["Aurora Lake", "aurora", "#021018", "#0a3a3a", "#40ffd0", 164.8, 2, 1.0],
+	["Teal Aurora", "aurora", "#020a14", "#0a3a50", "#30d0e0", 185.0, 3, 1.05],
+	["Crimson Aurora", "aurora", "#14040a", "#4a102a", "#ff5070", 146.8, 5, 0.95],
+	# underwater
+	["Coral Reef", "underwater", "#006994", "#2aa8c0", "#ff9e80", 220.0, 0, 1.15],
+	["Deep Blue", "underwater", "#001233", "#00356a", "#0a7ab0", 110.0, 1, 0.85],
+	["Kelp Forest", "underwater", "#0a4a4a", "#2a8a6a", "#80d0a0", 164.8, 3, 0.95],
+	["Sunken Ship", "underwater", "#0a2a3a", "#3a6a7a", "#a09070", 130.8, 5, 0.85],
+	["Jellyfish Bay", "underwater", "#10104a", "#4a2a9a", "#d070f0", 196.0, 2, 1.15],
+	["Ocean Floor", "underwater", "#041828", "#0a4a6a", "#4aa0b0", 146.8, 3, 0.9],
+	# sunset
+	["Golden Hour", "sunset", "#5a3a8a", "#f08a5a", "#ffd37a", 196.0, 0, 1.05],
+	["Pink Sunset", "sunset", "#6a3a8a", "#f0709a", "#ffc0a0", 220.0, 2, 1.15],
+	["Purple Dusk", "sunset", "#1a0a3a", "#7a3a9a", "#f0709a", 174.6, 3, 1.0],
+	["Orange Sky", "sunset", "#8a2a0a", "#f0802a", "#ffd04a", 146.8, 4, 0.95],
+	["Twilight", "sunset", "#10183a", "#5a4a9a", "#f09a8a", 185.0, 3, 1.0],
+	["Sunrise", "sunset", "#3a5a9a", "#f0a07a", "#fff0a0", 220.0, 0, 1.1],
+	["Red Horizon", "sunset", "#2a0a14", "#a02a2a", "#ff8a3a", 130.8, 5, 0.9],
+	["Lilac Evening", "sunset", "#3a2a6a", "#a08ad0", "#f0c0d0", 207.7, 2, 1.1],
+	# moon
+	["Full Moon", "moon", "#050a1a", "#1a2a4a", "#4a6a9a", 164.8, 1, 0.95],
+	["Blue Moon", "moon", "#030a24", "#0a2a6a", "#3a7ad0", 185.0, 2, 1.05],
+	["Harvest Moon", "moon", "#1a0a05", "#6a3a14", "#f0a030", 130.8, 4, 0.9],
+	["Silver Night", "moon", "#0a0e16", "#2a3444", "#8a9aaa", 146.8, 3, 1.0],
+	["Midnight Blue", "moon", "#02040e", "#0a1a3a", "#2a4a8a", 123.5, 1, 0.9],
+	["Lunar Lake", "moon", "#06101a", "#1a3a4a", "#5a9aaa", 174.6, 2, 1.0],
+]
 
 # leaderboard
 var lb_names: Array = ["Luna", "Max", "Aria", "Zayn", "Mia", "Leo", "Nora", "Kabir", "Ivy", "Rohan",
@@ -149,7 +330,7 @@ var settings_items: Array = [
 	["music", "Music", "toggle", Color(0.62, 0.40, 0.90)],
 	["privacy", "Privacy Policy", "link", Color(0.20, 0.52, 0.96)],
 	["terms", "Terms & Conditions", "link", Color(0.25, 0.80, 0.40)],
-	["about", "About Pour Pop", "link", Color(0.20, 0.85, 0.88)],
+	["about", "About Pour Colors", "link", Color(0.20, 0.85, 0.88)],
 	#["rate", "Rate Us", "link", Color(0.98, 0.70, 0.15)],
 	["contact", "Contact Support", "link", Color(0.98, 0.40, 0.70)],
 ]
@@ -217,6 +398,9 @@ var bubbles: Array = []
 var stars: Array = []
 var confetti: Array = []
 var complete_fx: Dictionary = {}
+var extra_tubes: int = 0
+var cap_fx: Dictionary = {}
+var add_rect := Rect2(275, 1100, 170, 110)
 var btn_styles: Dictionary = {}
 var gloss_style: StyleBoxFlat
 var tab_style: StyleBoxFlat
@@ -232,8 +416,8 @@ var water: AudioStreamPlayer
 var music: AudioStreamPlayer
 var music_thread: Thread
 
-
 func _ready():
+	build_themes()
 	update_layout()
 	get_viewport().size_changed.connect(update_layout)
 	DisplayServer.screen_set_orientation(DisplayServer.SCREEN_PORTRAIT)
@@ -245,15 +429,292 @@ func _ready():
 	make_styles()
 	init_background()
 	init_garden()
-	setup_sounds()
-	setup_music()
 	load_progress()
+	setup_sounds()
+	apply_theme_sfx()
+	setup_music()
+	setup_ads()
 	screen = "play"
 	start_level(clampi(unlocked, 1, TOTAL_LEVELS))
 
+func build_themes():
+	theme_list = []
+	for t in THEMES:
+		theme_list.append(t)
+	for i in EXTRA_THEMES.size():
+		var e: Array = EXTRA_THEMES[i]
+		var mus: Dictionary = gen_music(float(e[5]), int(e[6]), i)
+		theme_list.append({
+			"name": e[0], "kind": e[1],
+			"c0": Color(str(e[2])), "c1": Color(str(e[3])), "c2": Color(str(e[4])),
+			"chords": mus["chords"], "mel": mus["mel"],
+			"tone": 0.10 + 0.50 * fposmod(float(i) * 0.37, 1.0),
+			"hz": float(e[7]),
+		})
+
+func interstitial_unit_id() -> String:
+	var is_android: bool = OS.get_name() == "Android"
+	if TEST_ADS:
+		return "ca-app-pub-3940256099942544/1033173712" if is_android else "ca-app-pub-3940256099942544/4411468910"
+	return INTERSTITIAL_ID_ANDROID if is_android else INTERSTITIAL_ID_IOS
+
+func ads_supported() -> bool:
+	return OS.get_name() == "Android" or OS.get_name() == "iOS"
+
+var ads_started: bool = false
+var consent_form: ConsentForm
+
+func setup_ads():
+	if not ads_supported():
+		return
+	request_consent()
+
+func request_consent():
+	var request := ConsentRequestParameters.new()
+	request.tag_for_under_age_of_consent = false
+	# For testing the EU form, see Step 3.
+	UserMessagingPlatform.consent_information.update(
+		request, _on_consent_info_updated, _on_consent_info_failed)
+
+func _on_consent_info_updated():
+	if UserMessagingPlatform.consent_information.get_is_consent_form_available():
+		UserMessagingPlatform.load_consent_form(
+			_on_consent_form_loaded, _on_consent_form_failed)
+	else:
+		start_ads()
+
+func _on_consent_info_failed(_err):
+	start_ads()
+
+func _on_consent_form_loaded(form: ConsentForm):
+	consent_form = form
+	var status = UserMessagingPlatform.consent_information.get_consent_status()
+	if status == UserMessagingPlatform.consent_information.ConsentStatus.REQUIRED:
+		form.show(_on_consent_form_dismissed)
+	else:
+		start_ads()
+
+func _on_consent_form_failed(_err):
+	start_ads()
+
+func _on_consent_form_dismissed(_err):
+	start_ads()
+
+func start_ads():
+	if ads_started:
+		return
+	ads_started = true
+	MobileAds.initialize()
+	load_interstitial()
+
+func load_interstitial():
+	if not ads_supported():
+		return
+	var cb := InterstitialAdLoadCallback.new()
+	cb.on_ad_loaded = func(ad: InterstitialAd):
+		interstitial_ad = ad
+		var fs := FullScreenContentCallback.new()
+		fs.on_ad_dismissed_full_screen_content = _on_ad_closed
+		fs.on_ad_failed_to_show_full_screen_content = func(_err): _on_ad_closed()
+		interstitial_ad.full_screen_content_callback = fs
+	cb.on_ad_failed_to_load = func(_err):
+		interstitial_ad = null
+	InterstitialAdLoader.new().load(interstitial_unit_id(), AdRequest.new(), cb)
+
+func should_show_ad() -> bool:
+	return current_level % AD_EVERY_N_LEVELS == 0 and interstitial_ad != null
+
+func show_interstitial():
+	ad_showing = true
+	music.stream_paused = true
+	interstitial_ad.show()
+
+func _on_ad_closed():
+	ad_showing = false
+	music.stream_paused = false
+	if interstitial_ad != null:
+		interstitial_ad.destroy()
+		interstitial_ad = null
+	load_interstitial()
+	continue_after_level()
+	
+func scale_hz(root: float, mode: int, deg: int) -> float:
+	var sc: Array = MODE_SCALES[mode]
+	var oct: int = floori(float(deg) / 7.0)
+	var idx: int = posmod(deg, 7)
+	return root * pow(2.0, (float(sc[idx]) + 12.0 * float(oct)) / 12.0)
+
+func gen_music(root: float, mode: int, variant: int) -> Dictionary:
+	var prog: Array = [[0, 5, 3, 4], [0, 3, 4, 3], [5, 3, 0, 4]][variant % 3]
+	var chords: Array = []
+	for d in prog:
+		var dd: int = d
+		chords.append([scale_hz(root, mode, dd), scale_hz(root, mode, dd + 2),
+			scale_hz(root, mode, dd + 4), scale_hz(root, mode, dd + 6)])
+	var pats: Array = [[7, 9, 11, 9, 12, 11, 9, 7], [7, 11, 9, 12, 11, 9, 7, 4], [9, 11, 12, 11, 14, 12, 11, 9]]
+	var mel: Array = []
+	for d in pats[(variant / 3) % 3]:
+		var dd: int = d
+		mel.append(scale_hz(root, mode, dd))
+	return {"chords": chords, "mel": mel}
+	
 func _exit_tree():
 	if music_thread != null and music_thread.is_started():
 		music_thread.wait_to_finish()
+
+func draw_theme_scene(th: Dictionary, r: Rect2, full: bool):
+	var kind: String = th["kind"]
+	if kind in ["night", "mountains", "forest", "city", "beach", "desert"]:
+		draw_scenery(kind, r, full)
+	else:
+		draw_scenery_pal(kind, r, full, th["c0"], th["c1"], th["c2"])
+
+func draw_scenery_pal(kind: String, r: Rect2, full: bool, c0: Color, c1: Color, c2: Color):
+	var al: float = 0.75 if full else 1.0
+	var x0: float = r.position.x
+	var y0: float = r.position.y
+	var w: float = r.size.x
+	var h: float = r.size.y
+	var back: Color = c1.lerp(c2, 0.4).darkened(0.25)
+	back.a = al
+	var mid: Color = c0.lerp(c2, 0.35).darkened(0.35)
+	mid.a = al
+	var front: Color = c0.darkened(0.6)
+	front.a = al
+	var glow: Color = c2.lightened(0.55)
+	if not full and kind in STAR_KINDS:
+		draw_stars_in(r, al)
+	match kind:
+		"hills":
+			var sun := Vector2(x0 + w * 0.75, y0 + h * 0.3)
+			draw_circle(sun, h * 0.16, Color(glow.r, glow.g, glow.b, 0.15 * al))
+			draw_circle(sun, h * 0.09, Color(glow.r, glow.g, glow.b, 0.9 * al))
+			draw_dune(r, 0.62, 0.05, 0.0, back)
+			draw_dune(r, 0.78, 0.06, 2.0, mid)
+			draw_dune(r, 0.93, 0.05, 4.0, front)
+		"dunes":
+			var sun2 := Vector2(x0 + w * 0.3, y0 + h * 0.3)
+			draw_circle(sun2, h * 0.2, Color(glow.r, glow.g, glow.b, 0.12 * al))
+			draw_circle(sun2, h * 0.11, Color(glow.r, glow.g, glow.b, 0.9 * al))
+			draw_dune(r, 0.58, 0.10, 0.5, back)
+			draw_dune(r, 0.74, 0.10, 2.5, mid)
+			draw_dune(r, 0.92, 0.08, 4.5, front)
+		"peaks":
+			draw_circle(Vector2(x0 + w * 0.8, y0 + h * 0.25), h * 0.08, Color(glow.r, glow.g, glow.b, 0.85 * al))
+			draw_peak(r, 0.22, 0.26, 0.62, back, true)
+			draw_peak(r, 0.60, 0.38, 0.78, mid, true)
+			draw_peak(r, 0.88, 0.18, 0.48, back, true)
+			draw_peak(r, 0.40, 0.42, 0.36, front, false)
+		"skyline":
+			var n: int = 9
+			var bw: float = w / float(n)
+			for layer in 2:
+				for k in n:
+					var bh: float = h * (0.20 + 0.42 * theme_rnd(float(k) * 5.3 + float(layer) * 9.1))
+					var bx: float = x0 + bw * float(k)
+					var by: float = y0 + h
+					draw_rect(Rect2(bx + 1.0, by - bh, bw - 2.0, bh), back if layer == 0 else front)
+					if layer == 1:
+						var rows: int = int(bh / (h * 0.075))
+						for cy in rows:
+							for cx in 3:
+								if theme_rnd(float(k * 31 + cy * 7 + cx * 3)) > 0.55:
+									draw_rect(Rect2(bx + bw * (0.18 + 0.28 * float(cx)), by - bh + h * 0.03 + float(cy) * h * 0.075,
+										bw * 0.14, h * 0.035), Color(glow.r, glow.g, glow.b, 0.9 * al))
+		"ocean":
+			var sun3 := Vector2(x0 + w * 0.5, y0 + h * 0.5)
+			draw_circle(sun3, h * 0.2, Color(glow.r, glow.g, glow.b, 0.12 * al))
+			draw_circle(sun3, h * 0.1, Color(glow.r, glow.g, glow.b, 0.9 * al))
+			draw_rect(Rect2(x0, y0 + h * 0.5, w, h * 0.5), mid)
+			draw_rect(Rect2(x0 + w * 0.44, y0 + h * 0.5, w * 0.12, h * 0.5), Color(glow.r, glow.g, glow.b, 0.2 * al))
+			for k in 4:
+				var wv := PackedVector2Array()
+				for j in 21:
+					var u: float = float(j) / 20.0
+					wv.append(Vector2(x0 + w * u, y0 + h * (0.58 + 0.1 * float(k)) + sin(time_acc * 1.4 + u * 12.0 + float(k)) * h * 0.01))
+				draw_polyline(wv, Color(1, 1, 1, 0.45 * al), 2.0, true)
+		"pines":
+			var cols: Array = [back, mid, front]
+			for row in 3:
+				var pc: Color = cols[row]
+				for k in 7:
+					var px: float = x0 + w * ((float(k) + 0.5) / 7.0 + (theme_rnd(float(k) + float(row) * 17.0) - 0.5) * 0.08)
+					var py: float = y0 + h * (0.70 + 0.13 * float(row))
+					var sz: float = h * (0.20 + 0.07 * float(row)) * (0.8 + 0.4 * theme_rnd(float(k) * 2.3 + float(row)))
+					draw_pine(Vector2(px, py), sz, pc)
+			draw_rect(Rect2(x0, y0 + h * 0.96, w, h * 0.04), front)
+		"space":
+			var pl := Vector2(x0 + w * 0.7, y0 + h * 0.3)
+			draw_circle(pl, h * 0.2, Color(c2.r, c2.g, c2.b, 0.12 * al))
+			draw_circle(pl, h * 0.13, Color(c2.r, c2.g, c2.b, al))
+			draw_circle(pl + Vector2(-h * 0.03, -h * 0.03), h * 0.09, Color(1, 1, 1, 0.12 * al))
+			var ring: PackedVector2Array = ellipse_pts(pl, h * 0.24, h * 0.05, 32)
+			ring.append(ring[0])
+			draw_polyline(ring, Color(glow.r, glow.g, glow.b, 0.7 * al), 3.0, true)
+			draw_circle(Vector2(x0 + w * 0.2, y0 + h * 0.55), h * 0.05, Color(c1.r, c1.g, c1.b, al))
+			draw_dune(r, 0.95, 0.05, 1.0, front)
+		"snow":
+			draw_dune(r, 0.66, 0.06, 0.5, Color(0.78, 0.86, 0.95, al))
+			draw_dune(r, 0.84, 0.07, 2.5, Color(0.92, 0.96, 1.0, al))
+			for k in 3:
+				draw_pine(Vector2(x0 + w * (0.2 + 0.3 * float(k)), y0 + h * 0.8), h * 0.28, Color(0.1, 0.25, 0.3, al))
+			for k in 30:
+				var fx: float = x0 + w * fposmod(theme_rnd(float(k)) + sin(time_acc * 0.5 + float(k)) * 0.02, 1.0)
+				var fy: float = y0 + h * fposmod(theme_rnd(float(k) * 3.3) + time_acc * 0.08 * (0.5 + theme_rnd(float(k))), 1.0)
+				draw_circle(Vector2(fx, fy), 1.5 + 1.5 * theme_rnd(float(k) * 1.7), Color(1, 1, 1, 0.8 * al))
+		"rain":
+			for k in 4:
+				draw_colored_polygon(ellipse_pts(Vector2(x0 + w * (0.15 + 0.24 * float(k)), y0 + h * (0.14 + 0.05 * float(k % 2))), w * 0.2, h * 0.07, 16), Color(front.r, front.g, front.b, 0.8 * al))
+			for k in 34:
+				var rx: float = x0 + w * theme_rnd(float(k) * 2.1)
+				var ry: float = y0 + h * fposmod(theme_rnd(float(k) * 4.7) + time_acc * (0.6 + 0.5 * theme_rnd(float(k))), 1.0)
+				draw_line(Vector2(rx, ry), Vector2(rx - 5.0, ry + h * 0.05), Color(glow.r, glow.g, glow.b, 0.5 * al), 1.5)
+			draw_dune(r, 0.92, 0.05, 1.5, front)
+		"aurora":
+			for b in 3:
+				var pts := PackedVector2Array()
+				for j in 21:
+					var u: float = float(j) / 20.0
+					pts.append(Vector2(x0 + w * u, y0 + h * (0.22 + 0.09 * float(b)) + sin(u * 6.0 + time_acc * 0.8 + float(b) * 1.7) * h * 0.05))
+				draw_polyline(pts, Color(glow.r, glow.g, glow.b, 0.18 * al), 22.0, true)
+				draw_polyline(pts, Color(glow.r, glow.g, glow.b, 0.7 * al), 4.0, true)
+			draw_dune(r, 0.84, 0.05, 1.0, mid)
+			for k in 4:
+				draw_pine(Vector2(x0 + w * (0.12 + 0.25 * float(k)), y0 + h * 0.97), h * 0.24, front)
+		"underwater":
+			for k in 4:
+				var rx2: float = x0 + w * (0.15 + 0.22 * float(k))
+				draw_colored_polygon(PackedVector2Array([Vector2(rx2, y0), Vector2(rx2 + w * 0.05, y0),
+					Vector2(rx2 + w * 0.2, y0 + h), Vector2(rx2 + w * 0.1, y0 + h)]), Color(glow.r, glow.g, glow.b, 0.07 * al))
+			for k in 12:
+				var bx2: float = x0 + w * theme_rnd(float(k) * 3.9) + sin(time_acc + float(k)) * 6.0
+				var by2: float = y0 + h * (1.0 - fposmod(theme_rnd(float(k) * 1.3) + time_acc * 0.1, 1.0))
+				draw_arc(Vector2(bx2, by2), 3.0 + 4.0 * theme_rnd(float(k)), 0.0, TAU, 12, Color(1, 1, 1, 0.5 * al), 1.5, true)
+			draw_dune(r, 0.9, 0.04, 0.0, mid)
+			for k in 8:
+				var sx: float = x0 + w * (0.06 + 0.12 * float(k))
+				var sway: float = sin(time_acc * 1.2 + float(k)) * w * 0.015
+				draw_polyline(PackedVector2Array([Vector2(sx, y0 + h), Vector2(sx + sway, y0 + h * 0.85), Vector2(sx - sway, y0 + h * 0.72)]), Color(c2.r, c2.g, c2.b, 0.9 * al), 4.0, true)
+		"sunset":
+			var sun4 := Vector2(x0 + w * 0.5, y0 + h * 0.55)
+			draw_circle(sun4, h * 0.3, Color(glow.r, glow.g, glow.b, 0.10 * al))
+			draw_circle(sun4, h * 0.18, Color(glow.r, glow.g, glow.b, 0.95 * al))
+			for k in 4:
+				draw_rect(Rect2(x0, y0 + h * (0.5 + 0.04 * float(k)), w, h * 0.012 * float(k + 1)), Color(c1.r, c1.g, c1.b, 0.7 * al))
+			draw_dune(r, 0.70, 0.03, 0.0, back)
+			draw_dune(r, 0.88, 0.05, 2.0, front)
+		"moon":
+			var mn := Vector2(x0 + w * 0.7, y0 + h * 0.28)
+			for k in 3:
+				draw_circle(mn, h * (0.22 - 0.05 * float(k)), Color(1, 1, 0.95, 0.07 * al))
+			draw_circle(mn, h * 0.12, Color(0.96, 0.96, 0.9, al))
+			draw_circle(mn + Vector2(-h * 0.03, h * 0.02), h * 0.02, Color(0.8, 0.8, 0.75, al))
+			draw_circle(mn + Vector2(h * 0.04, -h * 0.03), h * 0.015, Color(0.8, 0.8, 0.75, al))
+			draw_dune(r, 0.78, 0.06, 1.0, mid)
+			draw_dune(r, 0.93, 0.05, 3.0, front)
+		_:
+			draw_dune(r, 0.70, 0.06, 0.0, back)
+			draw_dune(r, 0.90, 0.06, 2.0, front)
 
 # ---------------------------------------------------------------- progress
 
@@ -271,13 +732,17 @@ func update_layout():
 	top_pad = maxf(0.0, s_top - 30.0)
 	var dy: float = extra_h - maxf(0.0, s_bot - 28.0)
 	menu_rect = Rect2(30, 40 + top_pad, 90, 90)
-	undo_rect = Rect2(150, 1100 + dy, 170, 110)
-	restart_rect = Rect2(400, 1100 + dy, 170, 110)
-	tab_rect = Rect2(180, 1128 + dy, 360, 124)
+	undo_rect = Rect2(60, 1100 + dy, 170, 110)
+	add_rect = Rect2(275, 1100 + dy, 170, 110)
+	restart_rect = Rect2(490, 1100 + dy, 170, 110)
+	tab_rect = Rect2(120, 1128 + dy, 480, 124)
 	
 func load_progress():
 	var cf := ConfigFile.new()
 	if cf.load("user://progress.cfg") == OK:
+		var bs = cf.get_value("game", "stars", {})
+		theme_id = clampi(int(cf.get_value("settings", "theme", 0)), 0, maxi(0, theme_list.size() - 1))
+		best_stars = bs if bs is Dictionary else {}
 		unlocked = int(cf.get_value("game", "unlocked", 1))
 		completed = int(cf.get_value("game", "completed", 0))
 		sound_on = bool(cf.get_value("settings", "sound", true))
@@ -295,7 +760,9 @@ func load_progress():
 
 func save_progress():
 	var cf := ConfigFile.new()
+	cf.set_value("settings", "theme", theme_id)
 	cf.set_value("game", "unlocked", unlocked)
+	cf.set_value("game", "stars", best_stars)
 	cf.set_value("game", "completed", completed)
 	cf.set_value("settings", "sound", sound_on)
 	cf.set_value("settings", "music", music_on)
@@ -408,18 +875,12 @@ func make_pour_loop(kind: String) -> AudioStreamWAV:
 	return w
 
 # Soft ambient music loop, built on a background thread.
-func make_music_loop() -> AudioStreamWAV:
+func make_music_loop(chords: Array, mel: Array, tone: float) -> AudioStreamWAV:
 	var rate: int = 11025
 	var n: int = rate * 16
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 
-	var chords: Array = [
-		[261.63, 329.63, 392.00, 493.88],
-		[220.00, 261.63, 329.63, 392.00],
-		[174.61, 261.63, 329.63, 440.00],
-		[196.00, 293.66, 392.00, 493.88],
-	]
 	for ci in chords.size():
 		var notes: Array = chords[ci]
 		var start: float = float(ci) * 4.0 - 1.0
@@ -433,10 +894,10 @@ func make_music_loop() -> AudioStreamWAV:
 			for f in notes:
 				var fr: float = f
 				var ph: float = TAU * fr * at
-				s += sin(ph) + 0.35 * sin(2.0 * ph * 1.002)
+				s += sin(ph) + tone * sin(2.0 * ph * 1.002)
 			buf[posmod(start_idx + i, n)] += s * env * 0.045
 
-	var mel: Array = [659.25, 783.99, 880.0, 783.99, 1046.5, 880.0, 783.99, 659.25]
+	#var mel: Array = [659.25, 783.99, 880.0, 783.99, 1046.5, 880.0, 783.99, 659.25]
 	for k in mel.size():
 		var f0: float = mel[k]
 		var st_idx: int = k * 2 * rate
@@ -491,8 +952,256 @@ func setup_music():
 	music = AudioStreamPlayer.new()
 	music.volume_db = -9.0
 	add_child(music)
+	start_music_for_theme()
+
+# ---------------------------------------------------------------- theme_list
+
+
+
+func apply_theme(i: int):
+	theme_id = clampi(i, 0, theme_list.size() - 1)
+	apply_theme_sfx()
+	start_music_for_theme()
+	save_progress()
+
+# rebuilds the music on a background thread; old music plays until the new one is ready
+func start_music_for_theme():
+	if theme_list.is_empty():
+		push_warning("start_music_for_theme: theme_list is empty")
+		return
+	theme_id = clampi(theme_id, 0, theme_list.size() - 1)
+
+	var th: Dictionary = theme_list[theme_id]
+	if music_thread != null and music_thread.is_started():
+		music_thread.wait_to_finish()
 	music_thread = Thread.new()
-	music_thread.start(make_music_loop)
+	music_thread.start(make_music_loop.bind(th["chords"], th["mel"], float(th["tone"])))	
+
+func theme_rnd(a: float) -> float:
+	return fposmod(sin(a * 12.9898) * 43758.5453, 1.0)
+
+func draw_sky_rect(r: Rect2, c0: Color, c1: Color, c2: Color):
+	var mid: float = r.position.y + r.size.y * 0.5
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y),
+		Vector2(r.end.x, mid), Vector2(r.position.x, mid)]), PackedColorArray([c0, c0, c1, c1]))
+	draw_polygon(PackedVector2Array([Vector2(r.position.x, mid), Vector2(r.end.x, mid),
+		r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([c1, c1, c2, c2]))
+
+func draw_stars_in(r: Rect2, al: float):
+	for k in 22:
+		var sx: float = r.position.x + theme_rnd(float(k) * 3.1) * r.size.x
+		var sy: float = r.position.y + theme_rnd(float(k) * 7.7) * r.size.y * 0.55
+		var tw: float = 0.5 + 0.5 * sin(time_acc * 2.0 + float(k))
+		draw_circle(Vector2(sx, sy), (1.0 + 1.6 * theme_rnd(float(k))) * (0.6 + 0.5 * tw),
+			Color(1, 1, 1, (0.3 + 0.5 * tw) * al))
+
+func draw_peak(r: Rect2, cx: float, bw: float, ph: float, col: Color, snow: bool):
+	var c := Vector2(r.position.x + r.size.x * cx, r.end.y - r.size.y * ph)
+	var l := Vector2(r.position.x + r.size.x * (cx - bw), r.end.y)
+	var rr := Vector2(r.position.x + r.size.x * (cx + bw), r.end.y)
+	draw_colored_polygon(PackedVector2Array([l, c, rr]), col)
+	if snow:
+		var sl: Vector2 = c.lerp(l, 0.3)
+		var sr: Vector2 = c.lerp(rr, 0.3)
+		var m: Vector2 = (sl + sr) * 0.5 + Vector2(0.0, r.size.y * 0.04)
+		var p1 := Vector2((sr.x + m.x) * 0.5, sr.y - r.size.y * 0.01)
+		var p2 := Vector2((sl.x + m.x) * 0.5, sl.y - r.size.y * 0.01)
+		draw_colored_polygon(PackedVector2Array([c, sr, p1, m, p2, sl]), Color(0.95, 0.97, 1.0, col.a))
+
+func draw_pine(b: Vector2, s: float, col: Color):
+	draw_rect(Rect2(b.x - s * 0.04, b.y - s * 0.15, s * 0.08, s * 0.15), col.darkened(0.3))
+	for j in 3:
+		var tw: float = s * (0.42 - 0.09 * float(j))
+		var yb: float = b.y - s * (0.12 + 0.28 * float(j))
+		draw_colored_polygon(PackedVector2Array([Vector2(b.x - tw, yb), Vector2(b.x + tw, yb),
+			Vector2(b.x, yb - s * 0.42)]), col.lightened(0.04 * float(j)))
+
+func draw_dune(r: Rect2, base: float, amp: float, ph: float, col: Color):
+	var pts := PackedVector2Array()
+	for k in 25:
+		var u: float = float(k) / 24.0
+		pts.append(Vector2(r.position.x + r.size.x * u,
+			r.position.y + r.size.y * (base - amp * sin(u * PI * 1.5 + ph))))
+	pts.append(r.end)
+	pts.append(Vector2(r.position.x, r.end.y))
+	draw_colored_polygon(pts, col)
+
+# scenery of a theme inside rect r (full screen background or preview card)
+func draw_scenery(kind: String, r: Rect2, full: bool):
+	var al: float = 0.6 if full else 1.0
+	var x0: float = r.position.x
+	var y0: float = r.position.y
+	var w: float = r.size.x
+	var h: float = r.size.y
+	if not full and kind in ["night", "city", "forest"]:
+		draw_stars_in(r, al)
+	match kind:
+		"night":
+			glow_blob(Vector2(x0 + w * 0.2, y0 + h * 0.3), w * 0.45, Color(1.0, 0.35, 0.8))
+			glow_blob(Vector2(x0 + w * 0.85, y0 + h * 0.6), w * 0.5, Color(0.2, 0.7, 1.0))
+			draw_circle(Vector2(x0 + w * 0.75, y0 + h * 0.25), h * 0.12, Color(1, 1, 0.9, 0.08 * al))
+			draw_circle(Vector2(x0 + w * 0.75, y0 + h * 0.25), h * 0.08, Color(1, 1, 0.9, 0.9 * al))
+		"mountains":
+			var sun := Vector2(x0 + w * 0.72, y0 + h * 0.3)
+			for k in 3:
+				draw_circle(sun, h * (0.2 - 0.05 * float(k)), Color(1.0, 0.85, 0.5, 0.10 * al))
+			draw_circle(sun, h * 0.1, Color(1.0, 0.93, 0.65, 0.95 * al))
+			draw_peak(r, 0.25, 0.25, 0.60, Color(0.32, 0.30, 0.55, al), true)
+			draw_peak(r, 0.62, 0.38, 0.75, Color(0.26, 0.26, 0.48, al), true)
+			draw_peak(r, 0.86, 0.14, 0.45, Color(0.30, 0.28, 0.50, al), true)
+			draw_peak(r, 0.40, 0.40, 0.38, Color(0.14, 0.16, 0.30, al), false)
+			draw_rect(Rect2(x0, y0 + h * 0.93, w, h * 0.07), Color(0.08, 0.10, 0.20, al))
+		"forest":
+			draw_circle(Vector2(x0 + w * 0.2, y0 + h * 0.22), h * 0.08, Color(0.95, 1.0, 0.85, 0.85 * al))
+			var cols: Array = [Color(0.05, 0.22, 0.21, al), Color(0.04, 0.16, 0.16, al), Color(0.02, 0.09, 0.10, al)]
+			for row in 3:
+				var pc: Color = cols[row]
+				for k in 7:
+					var px: float = x0 + w * ((float(k) + 0.5) / 7.0 + (theme_rnd(float(k) + float(row) * 17.0) - 0.5) * 0.08)
+					var py: float = y0 + h * (0.70 + 0.13 * float(row))
+					var sz: float = h * (0.20 + 0.07 * float(row)) * (0.8 + 0.4 * theme_rnd(float(k) * 2.3 + float(row)))
+					draw_pine(Vector2(px, py), sz, pc)
+			draw_rect(Rect2(x0, y0 + h * 0.96, w, h * 0.04), Color(0.02, 0.09, 0.10, al))
+			for k in 6:
+				var fp := Vector2(x0 + w * theme_rnd(float(k) * 4.4) + sin(time_acc * 0.6 + float(k)) * w * 0.03,
+					y0 + h * (0.45 + 0.4 * theme_rnd(float(k) * 9.1)) + cos(time_acc * 0.8 + float(k)) * h * 0.02)
+				var pulse: float = 0.5 + 0.5 * sin(time_acc * 3.0 + float(k) * 2.0)
+				draw_circle(fp, 8.0, Color(0.85, 1.0, 0.5, 0.12 * pulse * al))
+				draw_circle(fp, 2.5, Color(1.0, 1.0, 0.7, (0.5 + 0.5 * pulse) * al))
+		"city":
+			draw_circle(Vector2(x0 + w * 0.2, y0 + h * 0.2), h * 0.08, Color(1.0, 0.85, 0.95, 0.85 * al))
+			var n: int = 8
+			var bw: float = w / float(n)
+			for layer in 2:
+				for k in n:
+					var bh: float = h * (0.22 + 0.4 * theme_rnd(float(k) * 5.3 + float(layer) * 9.1))
+					if layer == 0:
+						bh *= 1.25
+					var bx: float = x0 + bw * float(k)
+					var by: float = y0 + h
+					var bcol: Color = Color(0.17, 0.09, 0.32, al) if layer == 0 else Color(0.07, 0.05, 0.16, al)
+					draw_rect(Rect2(bx + 1.0, by - bh, bw - 2.0, bh), bcol)
+					if layer == 1:
+						var rows: int = int(bh / (h * 0.075))
+						for cy in rows:
+							for cx in 3:
+								if theme_rnd(float(k * 31 + cy * 7 + cx * 3)) > 0.5:
+									var wc: Color = Color(1.0, 0.85, 0.5, 0.85 * al) if (k + cy) % 3 != 0 else Color(1.0, 0.5, 0.8, 0.85 * al)
+									draw_rect(Rect2(bx + bw * (0.18 + 0.28 * float(cx)), by - bh + h * 0.03 + float(cy) * h * 0.075,
+										bw * 0.14, h * 0.035), wc)
+		"beach":
+			var sun := Vector2(x0 + w * 0.5, y0 + h * 0.45)
+			for k in 4:
+				draw_circle(sun, h * (0.22 - 0.04 * float(k)), Color(1.0, 0.9, 0.5, 0.10 * al))
+			draw_circle(sun, h * 0.1, Color(1.0, 0.95, 0.7, 0.95 * al))
+			draw_rect(Rect2(x0, y0 + h * 0.55, w, h * 0.27), Color(0.08, 0.42, 0.68, 0.95 * al))
+			draw_rect(Rect2(x0 + w * 0.45, y0 + h * 0.55, w * 0.1, h * 0.27), Color(1.0, 0.9, 0.6, 0.25 * al))
+			for k in 3:
+				var wv := PackedVector2Array()
+				for j in 17:
+					var u: float = float(j) / 16.0
+					wv.append(Vector2(x0 + w * u, y0 + h * (0.60 + 0.06 * float(k)) + sin(time_acc * 1.5 + u * 12.0 + float(k)) * h * 0.008))
+				draw_polyline(wv, Color(1, 1, 1, 0.5 * al), 2.0, true)
+			var sand := PackedVector2Array()
+			for j in 17:
+				var u2: float = float(j) / 16.0
+				sand.append(Vector2(x0 + w * u2, y0 + h * (0.82 + 0.02 * sin(u2 * 6.0))))
+			sand.append(Vector2(x0 + w, y0 + h))
+			sand.append(Vector2(x0, y0 + h))
+			draw_colored_polygon(sand, Color(0.95, 0.82, 0.55, al))
+			var pb := Vector2(x0 + w * 0.82, y0 + h * 0.9)
+			var ptop: Vector2 = pb + Vector2(-w * 0.03, -h * 0.34)
+			draw_polyline(PackedVector2Array([pb, pb.lerp(ptop, 0.5) + Vector2(w * 0.025, 0.0), ptop]),
+				Color(0.45, 0.30, 0.18, al), maxf(3.0, w * 0.012), true)
+			for k in 6:
+				var a: float = -PI + float(k) * PI / 5.0
+				var tip: Vector2 = ptop + Vector2(cos(a) * w * 0.09, sin(a) * h * 0.08 + h * 0.07)
+				draw_line(ptop, tip, Color(0.15, 0.55, 0.28, al), maxf(2.5, w * 0.012), true)
+		"desert":
+			var sun2 := Vector2(x0 + w * 0.5, y0 + h * 0.35)
+			for k in 4:
+				draw_circle(sun2, h * (0.26 - 0.05 * float(k)), Color(1.0, 0.8, 0.5, 0.10 * al))
+			draw_circle(sun2, h * 0.14, Color(1.0, 0.88, 0.58, 0.95 * al))
+			draw_dune(r, 0.62, 0.07, 0.0, Color(0.62, 0.28, 0.30, al))
+			draw_dune(r, 0.76, 0.07, 2.0, Color(0.45, 0.18, 0.28, al))
+			draw_dune(r, 0.90, 0.06, 4.0, Color(0.28, 0.10, 0.22, al))
+
+func open_themes():
+	screen = "themes"
+	selected = -1
+	theme_page = floori(float(theme_id) / float(THEMES_PER_PAGE))
+	fade = 0.5
+
+# i = position on the current page (0-5)
+func theme_rect(i: int) -> Rect2:
+	var col: int = i % 2
+	var row: int = floori(float(i) / 2.0)
+	return Rect2(40.0 + float(col) * 330.0, 180.0 + top_pad + float(row) * 245.0, 310.0, 230.0)
+
+func theme_prev_rect() -> Rect2:
+	return Rect2(40.0, 930.0 + top_pad, 200.0, 76.0)
+
+func theme_next_rect() -> Rect2:
+	return Rect2(480.0, 930.0 + top_pad, 200.0, 76.0)
+
+func themes_tap(pos: Vector2):
+	if theme_prev_rect().has_point(pos):
+		theme_page = posmod(theme_page - 1, theme_pages())
+		play_sfx("click")
+		return
+	if theme_next_rect().has_point(pos):
+		theme_page = posmod(theme_page + 1, theme_pages())
+		play_sfx("click")
+		return
+	for i in THEMES_PER_PAGE:
+		var idx: int = theme_page * THEMES_PER_PAGE + i
+		if idx >= theme_list.size():
+			break
+		if theme_rect(i).has_point(pos):
+			if idx != theme_id:
+				apply_theme(idx)
+			play_sfx("select")
+			return
+
+func draw_themes():
+	if theme_list.is_empty():
+		draw_page_header("THEMES", "No themes")
+		return
+	var total_pages: int = maxi(1, int(ceil(float(theme_list.size()) / float(THEMES_PER_PAGE))))
+	theme_page = clampi(theme_page, 0, total_pages - 1)
+	theme_id = clampi(theme_id, 0, theme_list.size() - 1)
+
+	draw_page_header("THEMES", "Pick your world  " + str(theme_id + 1) + " / " + str(theme_list.size()))
+	for i in THEMES_PER_PAGE:
+		var idx: int = theme_page * THEMES_PER_PAGE + i
+		if idx < 0 or idx >= theme_list.size():
+			break
+		var th: Dictionary = theme_list[idx]
+		var r: Rect2 = theme_rect(i)
+		var sel: bool = idx == theme_id
+		draw_style_box(row_styles["me"] if sel else row_styles["normal"], r)
+		var prev := Rect2(r.position + Vector2(8.0, 8.0), Vector2(r.size.x - 16.0, r.size.y - 62.0))
+		var c0: Color = th.get("c0", Color(0.1, 0.1, 0.2))
+		var c1: Color = th.get("c1", c0)
+		var c2: Color = th.get("c2", c0)
+		draw_sky_rect(prev, c0, c1, c2)
+		draw_theme_scene(th, prev, false)
+		text_c(str(th.get("name", "")), r.end.y - 18.0, 26, Color.WHITE, r.position.x, r.size.x)
+		if sel:
+			draw_check(Vector2(r.end.x - 26.0, r.position.y + 26.0), 14.0)
+	draw_button(theme_prev_rect(), "< PREV", 28, Color(0.35, 0.45, 0.95))
+	draw_button(theme_next_rect(), "NEXT >", 28, Color(0.35, 0.45, 0.95))
+	text_c(str(theme_page + 1) + " / " + str(total_pages), 978.0 + top_pad, 28, Color(1, 1, 1, 0.85), 240.0, 240.0)
+
+
+func theme_pages() -> int:
+	if theme_list.is_empty():
+		return 1
+	return maxi(1, int(ceil(float(theme_list.size()) / float(THEMES_PER_PAGE))))
+
+
+func theme_change_page(delta: int) -> void:
+	theme_page = posmod(theme_page + delta, theme_pages())
 
 func play_sfx(sfx_name: String):
 	if not sound_on:
@@ -565,7 +1274,7 @@ func _process(delta):
 
 	# tab bar bubble glides to the active tab
 	tab_pos = lerpf(tab_pos, float(tab_index()), minf(1.0, delta * 10.0))
-
+	update_big_container(delta)
 	for item in bubbles:
 		var b: Dictionary = item
 		b["y"] = float(b["y"]) - float(b["s"]) * delta
@@ -584,6 +1293,12 @@ func _process(delta):
 	if not confetti.is_empty():
 		confetti = confetti.filter(func(p): return float(p["y"]) < SCREEN_H + 40.0)
 
+	# praise / combo popups
+	for item in popups:
+		var pp: Dictionary = item
+		pp["t"] = float(pp["t"]) + delta
+	popups = popups.filter(func(p): return float(p["t"]) < 1.3)
+
 	if animating:
 		update_water()
 
@@ -593,7 +1308,7 @@ func _process(delta):
 	if toast_t > 0.0:
 		toast_t -= delta
 
-	if won and screen == "play":
+	if won and screen == "play" and not ad_showing:
 		win_timer += delta
 		reveal_t += delta
 		if win_timer >= win_wait:
@@ -612,6 +1327,12 @@ func is_boss(l: int) -> bool:
 
 # after a win (and after the ad): go straight to the next level (the map only opens at launch or from the menu button)
 func finish_level_transition():
+	if should_show_ad():
+		show_interstitial()
+	else:
+		continue_after_level()
+
+func continue_after_level():
 	if current_level < TOTAL_LEVELS:
 		start_level(current_level + 1)
 	else:
@@ -643,23 +1364,6 @@ func go_menu():
 	man_t = float(unlocked - 1)
 	center_cam(man_t)
 	fade = 0.8
-
-# after finishing a level: show the map, wait a moment, hop to the next level,
-# then start it automatically
-func begin_hop():
-	screen = "menu"
-	selected = -1
-	won = false
-	confetti.clear()
-	fade = 0.8
-	man_from = current_level - 1
-	man_to = current_level
-	man_t = float(man_from)
-	man_u = 0.0
-	hop_wait = 0.0
-	hop_state = "wait"
-	center_cam(man_t)
-	cam_follow = true
 
 func update_map(delta: float):
 	match hop_state:
@@ -699,27 +1403,22 @@ func update_map(delta: float):
 
 # the tab bar is shown on the story map and settings (2 tabs: Story, Settings)
 func tab_visible() -> bool:
-	if screen == "settings":
+	if screen == "settings" or screen == "themes":
 		return true
 	return screen == "menu" and hop_state == "none"
 
-
 func tab_index() -> int:
 	match screen:
-		"settings", "doc":
+		"themes":
 			return 1
+		"settings", "doc":
+			return 2
 	return 0
 
-
 func tab_hit_rect(i: int) -> Rect2:
-	var w: float = tab_rect.size.x / 2.0
-	return Rect2(
-		tab_rect.position.x + float(i) * w,
-		tab_rect.position.y - 34.0,
-		w,
-		tab_rect.size.y + 34.0
-	)
-
+	var w: float = tab_rect.size.x / 3.0
+	return Rect2(tab_rect.position.x + float(i) * w, tab_rect.position.y - 34.0,
+		w, tab_rect.size.y + 34.0)
 
 func lb_unlocked() -> bool:
 	return completed >= LB_UNLOCK_LEVEL
@@ -735,6 +1434,8 @@ func set_tab(i: int):
 			if screen != "menu":
 				go_menu()
 		1:
+			open_themes()
+		2:
 			open_settings()
 
 func build_board():
@@ -791,7 +1492,7 @@ func contact_support() -> void:
 		DisplayServer.clipboard_set(SUPPORT_EMAIL)
 		show_toast("Support email copied:\n" + SUPPORT_EMAIL)
 	else:
-		var mailto_url = "mailto:" + SUPPORT_EMAIL + "?subject=Pour%20Pop%20support"
+		var mailto_url = "mailto:" + SUPPORT_EMAIL + "?subject=Pour%20Colors%20support"
 		var error = OS.shell_open(mailto_url)
 		if error != OK:
 			# Fallback for desktop environments where mail client fails to open
@@ -1123,6 +1824,90 @@ func level_config(l: int) -> Array:
 		empty = 1
 	return [colors, empty]
 
+func add_tube():
+	if extra_tubes >= MAX_EXTRA_TUBES:
+		play_sfx("invalid")
+		return
+	selected = -1
+	tubes.append([])
+	extra_tubes += 1
+	play_sfx("click")
+
+func draw_cap(col: Color, lift: float):
+	var cw: float = NECK_W / 2.0 + 7.0
+	var y: float = -lift
+	var base: Color = col.darkened(0.2)
+	base.a = col.a
+	draw_colored_polygon(ellipse_pts(Vector2(0, y + 2.0), cw, 7.0, 20), base.darkened(0.2))
+	draw_rect(Rect2(-cw, y - 26.0, cw * 2.0, 28.0), base)
+	for k in range(-3, 4):
+		draw_line(Vector2(k * 8.0, y - 24.0), Vector2(k * 8.0, y), base.darkened(0.25), 2.0)
+	draw_colored_polygon(ellipse_pts(Vector2(0, y - 26.0), cw, 8.0, 20), base.lightened(0.25))
+	draw_colored_polygon(ellipse_pts(Vector2(0, y - 26.0), cw - 8.0, 4.5, 16), base.lightened(0.1))
+	draw_line(Vector2(-cw + 6.0, y - 18.0), Vector2(-cw + 6.0, y - 4.0),
+		Color(1, 1, 1, 0.35 * col.a), 3.0, true)
+
+# draws a "?" in the middle of a hidden layer (polys = the layer's polygons, bottle-local)
+func draw_hidden_mark(polys: Array):
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for item in polys:
+		var p: PackedVector2Array = item
+		for q in p:
+			lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+			hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+	if lo.x > hi.x:
+		return
+	var c: Vector2 = (lo + hi) * 0.5
+	var font: Font = ThemeDB.fallback_font
+	draw_string(font, c + Vector2(-20.0 + 2.0, 14.0 + 2.0), "?",
+		HORIZONTAL_ALIGNMENT_CENTER, 40.0, 40, Color(0, 0, 0, 0.3))
+	draw_string(font, c + Vector2(-20.0, 14.0), "?",
+		HORIZONTAL_ALIGNMENT_CENTER, 40.0, 40, Color(1, 1, 1, 0.75))
+
+func draw_bottle_cap(i: int, pivot: Vector2):
+	var base_col: Color = COLORS[tubes[i][0]]
+	var lift: float = 0.0
+	var a: float = 1.0
+	var sq: float = 1.0
+	if cap_fx.has(i):
+		var ct: float = time_acc - float(cap_fx[i])
+		var cu: float = clampf((ct - 0.45) / 0.3, 0.0, 1.0)
+		lift = 70.0 * (1.0 - cu * cu)
+		a = clampf((ct - 0.35) / 0.1, 0.0, 1.0)
+		if ct > 0.75:
+			var cs: float = ct - 0.75
+			sq = 1.0 - 0.12 * exp(-5.0 * cs) * sin(cs * 25.0)
+	if a <= 0.0:
+		return
+	var kb: float = bscale()
+	draw_set_transform(pivot, 0.0, Vector2((2.0 - sq) * kb, sq * kb))
+	draw_cap(Color(base_col.r, base_col.g, base_col.b, a), lift)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	
+func reset_play_state():
+	moves = 0
+	combo = 0
+	last_combo_t = -100.0
+	popups.clear()
+	extra_tubes = 0
+	cap_fx.clear()
+	history.clear()
+	complete_fx.clear()
+	confetti.clear()
+	selected = -1
+	won = false
+	win_timer = 0.0
+	win_new_part = -1
+	animating = false
+	anim_from = -1
+	anim_to = -1
+	if water != null:
+		water.stop()
+	big_layers.clear()
+	big_fill = 0.0
+	big_xfer.clear()
+
 func start_level(l: int):
 	current_level = l
 	screen = "play"
@@ -1137,22 +1922,10 @@ func start_level(l: int):
 	for t in tubes:
 		var arr: Array = t
 		start_state.append(arr.duplicate())
+	par_moves = compute_par()
 	reset_play_state()
-
-func reset_play_state():
-	history.clear()
-	complete_fx.clear()
-	confetti.clear()
-	selected = -1
-	won = false
-	win_timer = 0.0
-	win_new_part = -1
-	animating = false
-	anim_from = -1
-	anim_to = -1
-	if water != null:
-		water.stop()
-
+	setup_big_container(l)
+	
 func restart_level():
 	tubes.clear()
 	for t in start_state:
@@ -1188,22 +1961,34 @@ func generate_level(num_colors: int, empty: int, level: int):
 				break
 			var mv: Array = options.pick_random()
 			tubes[mv[1]].append(tubes[mv[0]].pop_back())
-		if not check_win():
+		if not tubes_sorted():
 			break
 
 # ---------------------------------------------------------------- layout
 
 func tube_rect(i: int) -> Rect2:
 	var n: int = tubes.size()
-	var rows: int = 1 if n <= 6 else 2
+	if n < 1:
+		return Rect2()
+	var lay: Array = bottle_layout()
+	var s: float = lay[0]
+	var rows: int = lay[1]
 	var per: int = ceili(float(n) / float(rows))
 	var row: int = floori(float(i) / float(per))
 	var col: int = i - row * per
 	var cnt: int = mini(per, n - row * per)
-	var total: float = cnt * TUBE_W + (cnt - 1) * GAP
+	var tw: float = TUBE_W * s
+	var th: float = TUBE_H * s
+	var gap: float = GAP
+	if cnt > 1:
+		gap = minf(GAP, (SCREEN_W - 40.0 - float(cnt) * tw) / float(cnt - 1))
+	var total: float = float(cnt) * tw + float(cnt - 1) * gap
 	var start_x: float = (SCREEN_W - total) / 2.0
-	var top_y: float = (380.0 if rows == 1 else 200.0 + row * 380.0) + extra_h * 0.5 + top_pad * 0.5
-	return Rect2(start_x + col * (TUBE_W + GAP), top_y, TUBE_W, TUBE_H)
+	var area_top: float = big_zone().end.y + 34.0
+	var area_h: float = undo_rect.position.y - 22.0 - area_top
+	var block_h: float = float(rows) * th + float(rows - 1) * 14.0
+	var top_y: float = area_top + maxf(0.0, (area_h - block_h) * 0.5) + float(row) * (th + 14.0)
+	return Rect2(start_x + float(col) * (tw + gap), top_y, tw, th)
 
 # ---------------------------------------------------------------- game rules
 
@@ -1223,6 +2008,10 @@ func is_complete(t: int) -> bool:
 	var arr: Array = tubes[t]
 	return arr.size() == CAPACITY and top_group_size(t) == CAPACITY
 
+# how many units a bottle can hold (every bottle, including extra ones, holds CAPACITY)
+func cap_of(_t: int) -> int:
+	return CAPACITY
+
 func can_move(from: int, to: int) -> bool:
 	if from == to or tubes[from].is_empty():
 		return false
@@ -1230,7 +2019,8 @@ func can_move(from: int, to: int) -> bool:
 		return false
 	return tubes[to].is_empty() or tubes[to].back() == tubes[from].back()
 
-func check_win() -> bool:
+# all bottles are sorted (empty bottles are fine)
+func tubes_sorted() -> bool:
 	for t in tubes:
 		if t.is_empty():
 			continue
@@ -1240,6 +2030,43 @@ func check_win() -> bool:
 			if b != t[0]:
 				return false
 	return true
+
+# won when every bottle is sorted and the big container is empty or completely full
+func check_win() -> bool:
+	if not tubes_sorted():
+		return false
+	return big_layers.is_empty() or big_layers.size() >= BIG_CAP
+
+# the color the big container was set to by the first pour (-1 = still empty)
+func big_color() -> int:
+	if big_layers.is_empty():
+		return -1
+	return int(big_layers[0])
+
+func can_pour_container(from: int) -> bool:
+	if from < 0 or from >= tubes.size() or tubes[from].is_empty():
+		return false
+	if big_layers.size() >= BIG_CAP:
+		return false
+	return big_layers.is_empty() or int(tubes[from].back()) == big_color()
+
+func pour_into_container(from: int):
+	var col: int = int(tubes[from].back())
+	var count: int = mini(top_group_size(from), BIG_CAP - big_layers.size())
+	var r: Rect2 = tube_rect(from)
+	for k in count:
+		tubes[from].pop_back()
+		big_layers.append(col)
+	spawn_big_transfer(Vector2(r.position.x + r.size.x / 2.0, r.position.y - 10.0), COLORS[col])
+	history.append([from, -2, count, col])
+	moves += 1
+	complete_fx.erase(from)
+	cap_fx.erase(from)
+	selected = -1
+	play_sfx("complete")
+	buzz(35)
+	if check_win():
+		do_win()
 
 # ---------------------------------------------------------------- input
 
@@ -1273,12 +2100,15 @@ func handle_tap(pos: Vector2):
 
 	# ---- bottom tab bar
 	if tab_visible():
-		for ti in 2:
+		for ti in 3:
 			if tab_hit_rect(ti).has_point(pos):
 				if ti != tab_index():
 					set_tab(ti)
 				return
 
+	if screen == "themes":
+		themes_tap(pos)
+		return
 	if screen == "leaderboard":
 		return
 
@@ -1329,27 +2159,44 @@ func handle_tap(pos: Vector2):
 	if undo_rect.has_point(pos):
 		undo()
 		return
+	if add_rect.has_point(pos):
+		add_tube()
+		return
 
 	var idx2: int = -1
 	for i in tubes.size():
 		if tube_rect(i).has_point(pos):
 			idx2 = i
+
+	# tapped the big container: works exactly like pouring into a bottle
+	if idx2 == -1 and big_hit_rect().has_point(pos):
+		if selected != -1 and can_pour_container(selected):
+			pour_into_container(selected)
+		else:
+			if selected != -1:
+				play_sfx("invalid")
+			selected = -1
+		return
+
 	if idx2 == -1:
 		if selected != -1:
 			play_sfx("click")
 		selected = -1
 	elif selected == -1:
-		if not tubes[idx2].is_empty():
+		# capped (full) bottles are closed and can't be picked up
+		if not tubes[idx2].is_empty() and not is_complete(idx2):
 			selected = idx2
 			play_sfx("select")
+		elif is_complete(idx2):
+			play_sfx("invalid")
 	elif selected == idx2:
 		selected = -1
 		play_sfx("click")
 	elif can_move(selected, idx2):
-		var count: int = mini(top_group_size(selected), CAPACITY - tubes[idx2].size())
+		var count: int = mini(top_group_size(selected), cap_of(idx2) - tubes[idx2].size())
 		start_move(selected, idx2, count, true)
 	else:
-		if tubes[idx2].is_empty():
+		if tubes[idx2].is_empty() or is_complete(idx2):
 			selected = -1
 			play_sfx("invalid")
 		else:
@@ -1361,10 +2208,12 @@ func handle_tap(pos: Vector2):
 func start_move(from: int, to: int, count: int, record: bool):
 	var lifted: bool = (from == selected)
 	var r: Rect2 = tube_rect(from)
-	var lift: float = LIFT if lifted else 0.0
+	var lift: float = LIFT * bscale() if lifted else 0.0
 	complete_fx.erase(from)
 	complete_fx.erase(to)
-	anim_home = Vector2(r.position.x + TUBE_W / 2.0, r.position.y - lift)
+	cap_fx.erase(from)
+	cap_fx.erase(to)
+	anim_home = Vector2(r.position.x + r.size.x / 2.0, r.position.y - lift)
 	anim_from = from
 	anim_to = to
 	anim_count = count
@@ -1394,12 +2243,19 @@ func _on_anim_done():
 	for k in anim_count:
 		dst.append(src.pop_back())
 	if anim_record:
+		moves += 1
 		history.append([anim_from, anim_to, anim_count])
 	var finished_tube: int = anim_to
 	animating = false
 	anim_from = -1
 	anim_to = -1
 	water.stop()
+
+	# cap-drop animation + praise popup for a bottle that just became full
+	if anim_record and is_complete(finished_tube):
+		cap_fx[finished_tube] = time_acc
+		on_bottle_complete(finished_tube)
+
 	if check_win():
 		do_win()
 	elif anim_record and is_complete(finished_tube):
@@ -1419,6 +2275,9 @@ func do_win():
 	completed = maxi(completed, current_level)
 	if current_level < TOTAL_LEVELS and current_level + 1 > unlocked:
 		unlocked = current_level + 1
+	win_stars = star_rating()
+	best_stars[current_level] = maxi(int(best_stars.get(current_level, 0)), win_stars)
+	buzz(120)
 	save_progress()
 	win_timer = 0.0
 	spawn_confetti()
@@ -1433,13 +2292,88 @@ func undo():
 		play_sfx("invalid")
 		return
 	var m: Array = history.pop_back()
+	if int(m[1]) == -2:
+		# take the units back out of the big container
+		for k in int(m[2]):
+			tubes[m[0]].append(int(m[3]))
+			big_layers.pop_back()
+		selected = -1
+		play_sfx("click")
+		return
 	start_move(m[1], m[0], m[2], false)
 
+func compute_par() -> int:
+	var g: int = 0
+	for t in start_state:
+		var arr: Array = t
+		for i in arr.size():
+			if i == 0 or arr[i] != arr[i - 1]:
+				g += 1
+	return g
+
+func star_rating() -> int:
+	if moves <= par_moves:
+		return 3
+	if moves <= int(float(par_moves) * 1.5):
+		return 2
+	return 1
+
+func buzz(ms: int):
+	if OS.get_name() == "Android" or OS.get_name() == "iOS":
+		Input.vibrate_handheld(ms)
+
+func on_bottle_complete(t: int):
+	if time_acc - last_combo_t < 8.0:
+		combo += 1
+	else:
+		combo = 1
+	last_combo_t = time_acc
+	var r: Rect2 = tube_rect(t)
+	var txt: String = PRAISE[randi() % PRAISE.size()]
+	var col := Color(1.0, 0.9, 0.4)
+	if combo >= 2:
+		txt = "COMBO x" + str(combo) + "!"
+		col = Color(1.0, 0.55, 0.25)
+	popups.append({"text": txt, "x": clampf(r.position.x + r.size.x / 2.0, 160.0, 560.0),
+		"y": r.position.y - 20.0, "t": 0.0, "col": col})
+	buzz(35)
+
+func draw_star(c: Vector2, r: float, col: Color):
+	var pts := PackedVector2Array()
+	for k in 10:
+		var rr: float = r if k % 2 == 0 else r * 0.45
+		var a: float = -PI / 2.0 + float(k) * PI / 5.0
+		pts.append(c + Vector2(cos(a), sin(a)) * rr)
+	draw_colored_polygon(pts, col)
+
+func draw_bottle_face(i: int, pivot: Vector2):
+	var a: float = 1.0
+	if cap_fx.has(i):
+		a = clampf((time_acc - float(cap_fx[i]) - 0.75) / 0.25, 0.0, 1.0)
+	if a <= 0.0:
+		return
+	var ink := Color(0.1, 0.1, 0.15, a)
+	var cy: float = NECK_H + SHOULDER_H + BODY_H * 0.45
+	var blink: bool = fmod(time_acc + float(i) * 0.7, 3.5) < 0.12
+	var kb: float = bscale()
+	draw_set_transform(pivot, 0.0, Vector2(kb, kb))
+	for sx in [-1.0, 1.0]:
+		var sg: float = sx
+		var ex: float = sg * 15.0
+		if blink:
+			draw_line(Vector2(ex - 6.0, cy), Vector2(ex + 6.0, cy), ink, 3.0, true)
+		else:
+			draw_circle(Vector2(ex, cy), 8.0, Color(1, 1, 1, a))
+			draw_circle(Vector2(ex + 1.5, cy + 1.0), 4.0, ink)
+	draw_arc(Vector2(0.0, cy + 8.0), 12.0, 0.35, PI - 0.35, 10, ink, 3.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func pour_pivot(ang: float) -> Vector2:
+	var k: float = bscale()
 	var tr: Rect2 = tube_rect(anim_to)
-	var mouth := Vector2(tr.position.x + TUBE_W / 2.0, tr.position.y)
-	var lip: Vector2 = Vector2(float(anim_dir) * NECK_W / 2.0, 0.0).rotated(ang)
-	return mouth + Vector2(0.0, -POUR_H) - lip
+	var mouth := Vector2(tr.position.x + tr.size.x / 2.0, tr.position.y)
+	var lip: Vector2 = Vector2(float(anim_dir) * NECK_W / 2.0 * k, 0.0).rotated(ang)
+	return mouth + Vector2(0.0, -POUR_H * k) - lip
 
 func anim_state() -> Dictionary:
 	var dir: float = float(anim_dir)
@@ -1655,6 +2589,8 @@ func draw_icon_button(rect: Rect2, kind: String, color: Color):
 			draw_icon_grid(c, s, Color.WHITE)
 		"back":
 			draw_icon_back(c, s, Color.WHITE)
+		"add":
+			draw_icon_add(c, s, Color.WHITE)
 
 func draw_icon_undo(c: Vector2, s: float, col: Color):
 	var r: float = s * 0.5
@@ -1701,6 +2637,20 @@ func draw_icon_lock(c: Vector2, s: float, col: Color):
 	draw_arc(c + Vector2(0, -s * 0.12), s * 0.22, PI, TAU, 16, col, s * 0.1, true)
 	draw_rect(Rect2(c.x - s * 0.32, c.y - s * 0.08, s * 0.64, s * 0.46), col)
 
+func draw_icon_add(c: Vector2, s: float, col: Color):
+	# bottle outline
+	var pts := PackedVector2Array([
+		c + Vector2(-0.17, -0.48) * s, c + Vector2(-0.17, -0.24) * s,
+		c + Vector2(-0.30, -0.12) * s, c + Vector2(-0.30, 0.44) * s,
+		c + Vector2(0.30, 0.44) * s, c + Vector2(0.30, -0.12) * s,
+		c + Vector2(0.17, -0.24) * s, c + Vector2(0.17, -0.48) * s,
+		c + Vector2(-0.17, -0.48) * s])
+	draw_polyline(pts, col, s * 0.12, true)
+	# plus sign inside
+	var pc: Vector2 = c + Vector2(0.0, 0.14 * s)
+	draw_line(pc + Vector2(-0.14, 0.0) * s, pc + Vector2(0.14, 0.0) * s, col, s * 0.12, true)
+	draw_line(pc + Vector2(0.0, -0.14) * s, pc + Vector2(0.0, 0.14) * s, col, s * 0.12, true)
+	
 func draw_check(c: Vector2, s: float):
 	draw_circle(c, s, Color(0.1, 0.7, 0.35))
 	draw_polyline(PackedVector2Array([
@@ -1726,29 +2676,48 @@ func glow_blob(pos: Vector2, radius: float, col: Color):
 		draw_circle(pos, radius * (1.0 - k * 0.2), Color(col.r, col.g, col.b, 0.035))
 
 # night-sky background used on the play screen and the menu pages
+# themed background used on play, leaderboard, settings, doc, themes
+func set_theme(id: int) -> void:
+	if theme_list.is_empty():
+		return
+	theme_id = posmod(id, theme_list.size())
+
+
+func _theme_ready() -> bool:
+	if theme_list.is_empty():
+		return false
+	theme_id = clampi(theme_id, 0, theme_list.size() - 1)
+	return true
+
+
+func apply_theme_sfx():
+	if not _theme_ready():
+		return
+	var m: float = float(theme_list[theme_id].get("hz", 1.0))
+	var defs: Dictionary = {
+		"click": synth([900.0 * m], 0.04, 0.5),
+		"select": synth([700.0 * m], 0.07, 0.6, 1.4),
+		"complete": synth([659.0 * m, 880.0 * m, 1175.0 * m], 0.12, 0.6),
+		"win": synth([523.0 * m, 659.0 * m, 784.0 * m, 1047.0 * m, 784.0 * m, 1047.0 * m], 0.18, 0.7),
+	}
+	for key in defs.keys():
+		if not sfx.has(key):
+			continue
+		var p: AudioStreamPlayer = sfx[key]
+		p.stream = defs[key]
+
 func draw_background():
-	var c0 := Color(0.09, 0.05, 0.27)
-	var c1 := Color(0.33, 0.11, 0.52)
-	var c2 := Color(0.04, 0.32, 0.55)
-	var mid: float = SCREEN_H * 0.5
-	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(SCREEN_W, 0),
-		Vector2(SCREEN_W, mid), Vector2(0, mid)]),
-		PackedColorArray([c0, c0, c1, c1]))
-	draw_polygon(PackedVector2Array([Vector2(0, mid), Vector2(SCREEN_W, mid),
-		Vector2(SCREEN_W, SCREEN_H), Vector2(0, SCREEN_H)]),
-		PackedColorArray([c1, c1, c2, c2]))
-
-	glow_blob(Vector2(130.0 + 50.0 * sin(time_acc * 0.35), 260.0), 280.0, Color(1.0, 0.35, 0.8))
-	glow_blob(Vector2(600.0 + 40.0 * cos(time_acc * 0.28), 700.0), 300.0, Color(0.2, 0.7, 1.0))
-	glow_blob(Vector2(300.0 + 60.0 * sin(time_acc * 0.22 + 1.0), 1100.0), 320.0, Color(0.5, 0.3, 1.0))
-
-	for item in stars:
-		var sd: Dictionary = item
-		var tw: float = 0.5 + 0.5 * sin(time_acc * 2.0 + float(sd["ph"]))
-		draw_circle(Vector2(float(sd["x"]), float(sd["y"])),
-			float(sd["s"]) * (0.6 + 0.6 * tw),
-			Color(1, 1, 1, 0.25 + 0.55 * tw))
-
+	if not _theme_ready():
+		return
+	var th: Dictionary = theme_list[theme_id]
+	var kind: String = th["kind"]
+	var c0: Color = th["c0"]
+	var c1: Color = th["c1"]
+	var c2: Color = th["c2"]
+	draw_sky_rect(Rect2(0.0, 0.0, SCREEN_W, SCREEN_H), c0, c1, c2)
+	if kind in STAR_KINDS:
+		draw_stars_in(Rect2(0.0, 0.0, SCREEN_W, SCREEN_H), 1.0)
+	draw_theme_scene(th, Rect2(0.0, SCREEN_H * 0.45, SCREEN_W, SCREEN_H * 0.55), true)
 	for item in bubbles:
 		var b: Dictionary = item
 		var bx: float = float(b["x"]) + sin(time_acc * 0.8 + float(b["ph"])) * 14.0
@@ -1758,8 +2727,9 @@ func draw_background():
 		draw_arc(bp, float(b["r"]), 0.0, TAU, 20, Color(1, 1, 1, a), 2.0, true)
 
 func draw_shadow(r: Rect2):
-	draw_set_transform(Vector2(r.position.x + TUBE_W / 2.0, r.end.y + 6.0), 0.0, Vector2(1.0, 0.22))
-	draw_circle(Vector2.ZERO, TUBE_W * 0.62, Color(0, 0, 0, 0.28))
+	var k: float = r.size.x / TUBE_W
+	draw_set_transform(Vector2(r.position.x + r.size.x / 2.0, r.end.y + 6.0 * k), 0.0, Vector2(1.0, 0.22))
+	draw_circle(Vector2.ZERO, r.size.x * 0.62, Color(0, 0, 0, 0.28))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func draw_complete_fx(center: Vector2, col: Color, p: float):
@@ -1854,14 +2824,23 @@ func draw_man_on_map():
 			draw_sparkle(sp, 9.0 * (1.0 - p), Color(0.8, 1, 1, 1.0 - p))
 
 # ---------------------------------------------------------------- ground (neon night)
-
 func draw_garden_ground():
 	# 0 = start of the map (teal dusk), 1 = far end (deep violet night)
 	var prog: float = clampf(cam_y / MAP_MAX_CAM, 0.0, 1.0)
 	# cam_y is large at level 1, so invert: near level 1 -> teal, near level 200 -> violet
 	var far: float = 1.0 - prog
-	var top: Color = Color(0.03, 0.09, 0.17).lerp(Color(0.05, 0.03, 0.17), far)
-	var bot: Color = Color(0.04, 0.20, 0.25).lerp(Color(0.11, 0.06, 0.30), far)
+
+	var tc0: Color = Color(0.10, 0.35, 0.40)
+	var tc2: Color = Color(0.08, 0.20, 0.35)
+	if not theme_list.is_empty():
+		theme_id = clampi(theme_id, 0, theme_list.size() - 1)
+		var th: Dictionary = theme_list[theme_id]
+		tc0 = th.get("c0", tc0)
+		tc2 = th.get("c2", tc2)
+
+	var top: Color = tc0.darkened(0.45).lerp(Color(0.05, 0.03, 0.17), far * 0.5)
+	var bot: Color = tc2.darkened(0.55)
+
 	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(SCREEN_W, 0),
 		Vector2(SCREEN_W, SCREEN_H), Vector2(0, SCREEN_H)]),
 		PackedColorArray([top, top, bot, bot]))
@@ -1897,10 +2876,11 @@ func draw_garden_ground():
 		draw_colored_polygon(ellipse_pts(c + Vector2(-10, -6), rx * 0.62, ry * 0.5, 24), Color(0.10, 0.35, 0.6, 0.55))
 		# moon reflection
 		draw_colored_polygon(ellipse_pts(c + Vector2(14, -4), 14.0, 5.0, 12), Color(1, 1, 0.9, 0.5 + 0.2 * sin(time_acc * 2.0)))
-		var rp: float = fposmod(time_acc * 0.5 + float(pd["x"]) * 0.01, 1.0)
+		var rp: float = maxf(fposmod(time_acc * 0.5 + float(pd["x"]) * 0.01, 1.0), 0.02)
 		var ring: PackedVector2Array = ellipse_pts(c, rx * rp, ry * rp, 24)
-		ring.append(ring[0])
-		draw_polyline(ring, Color(0.6, 0.95, 1.0, 0.5 * (1.0 - rp)), 2.0, true)
+		if ring.size() > 0:
+			ring.append(ring[0])
+			draw_polyline(ring, Color(0.6, 0.95, 1.0, 0.5 * (1.0 - rp)), 2.0, true)
 
 	# glowing flowers
 	for item in flowers:
@@ -2069,6 +3049,11 @@ func draw_station(p: Vector2, idx: int):
 		text_c(str(idx + 1), p.y + 14.0, 38, Color.WHITE, p.x - 60.0, 120.0)
 		if done:
 			draw_check(p + Vector2(31, -31), 13.0)
+			var ns: int = int(best_stars.get(idx + 1, 0))
+			if ns > 0:
+				for sj in 3:
+					draw_star(p + Vector2((float(sj) - 1.0) * 24.0, 56.0), 10.0,
+						Color(1.0, 0.82, 0.3) if sj < ns else Color(1, 1, 1, 0.2))
 		elif idx == unlocked - 1:
 			var pulse: float = 0.5 + 0.5 * sin(time_acc * 3.5)
 			draw_arc(p, r + 14.0 + 6.0 * pulse, 0.0, TAU, 40, Color(1, 0.9, 0.45, 0.35 * (1.0 - pulse)), 3.0, true)
@@ -2141,7 +3126,8 @@ func fill_material(flat: Array, bcap: Array, tcap: Array, col: Color, fx: Array)
 			fill_polys(tcap, col.lightened(0.3))
 
 func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outline: Color, glow: Color = Color(0, 0, 0, 0)):
-	draw_set_transform(pivot, angle, Vector2.ONE)
+	var kb: float = bscale()
+	draw_set_transform(pivot, angle, Vector2(kb, kb))
 	if glow.a > 0.0:
 		draw_polyline(bottle_poly, glow, TUBE_BORDER + 14.0, true)
 	draw_colored_polygon(bottle_poly, Color(1, 1, 1, 0.08))
@@ -2151,11 +3137,15 @@ func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outli
 			var b: Array = bands[i]
 			var lo: int = roundi(float(b[1]) / unit_vol)
 			var hi: int = roundi(float(b[2]) / unit_vol)
-			var col: Color = COLORS[b[0]]
 			var key := Vector2i(lo, hi)
 			var flat: Array = []
 			if band_cache.has(key):
 				flat = band_cache[key]
+			if int(b[0]) == HIDDEN:
+				fill_polys(flat, HIDDEN_COL)
+				draw_hidden_mark(flat)
+				continue
+			var col: Color = COLORS[b[0]]
 			var bcap: Array = []
 			if lo > 0 and cap_cache.has(lo):
 				bcap = cap_cache[lo]
@@ -2169,8 +3159,12 @@ func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outli
 	else:
 		for item in liquid_polys(bands, angle):
 			var e: Array = item
-			var col2: Color = COLORS[e[0]]
 			var flat2: Array = e[1]
+			if int(e[0]) == HIDDEN:
+				fill_polys(flat2, HIDDEN_COL)
+				draw_hidden_mark(flat2)
+				continue
+			var col2: Color = COLORS[e[0]]
 			var bcap2: Array = e[2]
 			var tcap2: Array = e[3]
 			fill_material(flat2, bcap2, tcap2, col2, fx_for_polys(flat2))
@@ -2200,12 +3194,13 @@ func draw_stream(st: Dictionary):
 	var prog: float = st["prog"]
 	if prog < 0.0:
 		return
+	var k0: float = bscale()
 	var poured: float = st["poured"]
 	var tr: Rect2 = tube_rect(anim_to)
-	var x: float = tr.position.x + TUBE_W / 2.0
-	var y0: float = tr.position.y - POUR_H + 2.0
+	var x: float = tr.position.x + tr.size.x / 2.0
+	var y0: float = tr.position.y - POUR_H * k0 + 2.0
 	var tv: float = tubes[anim_to].size() * unit_vol + poured
-	var surf: float = tr.position.y - level_for(Vector2(0, -1), tv)
+	var surf: float = tr.position.y - level_for(Vector2(0, -1), tv) * k0
 	var g: float = smooth(clampf(prog / 0.12, 0.0, 1.0))
 	var s: float = smooth(clampf((prog - 0.88) / 0.12, 0.0, 1.0))
 	var y_top: float = lerpf(y0, surf, s)
@@ -2214,32 +3209,32 @@ func draw_stream(st: Dictionary):
 
 	if fill_kind == "sand":
 		var sc: Color = col.darkened(0.06)
-		draw_line(Vector2(x, y_top), Vector2(x, y_bot), Color(sc.r, sc.g, sc.b, 0.55), 7.0, true)
+		draw_line(Vector2(x, y_top), Vector2(x, y_bot), Color(sc.r, sc.g, sc.b, 0.55), 7.0 * k0, true)
 		var span: float = y_bot - y_top
 		for k in 24:
 			var f: float = fposmod(anim_time * 2.6 + float(k) / 24.0, 1.0)
-			var gx: float = x + sin(float(k) * 12.9898) * 5.0
+			var gx: float = x + sin(float(k) * 12.9898) * 5.0 * k0
 			var gy: float = y_top + span * f
 			var gc: Color = sc.lightened(0.2) if k % 2 == 0 else sc
-			draw_rect(Rect2(gx - 1.6, gy - 1.6, 3.2, 3.2), gc)
+			draw_rect(Rect2(gx - 1.6 * k0, gy - 1.6 * k0, 3.2 * k0, 3.2 * k0), gc)
 		if g > 0.5 and s < 0.9:
-			draw_colored_polygon(ellipse_pts(Vector2(x, surf), 16.0, 5.0, 14), sc.lightened(0.18))
+			draw_colored_polygon(ellipse_pts(Vector2(x, surf), 16.0 * k0, 5.0 * k0, 14), sc.lightened(0.18))
 	elif fill_kind == "gas":
 		var pts := PackedVector2Array()
 		var steps: int = 14
 		for k in steps + 1:
 			var yy: float = lerpf(y_top, y_bot, float(k) / float(steps))
-			pts.append(Vector2(x + sin(anim_time * 6.0 + yy * 0.06) * 5.0, yy))
+			pts.append(Vector2(x + sin(anim_time * 6.0 + yy * 0.06) * 5.0 * k0, yy))
 		if pts.size() >= 2 and y_bot - y_top > 2.0:
-			draw_polyline(pts, Color(col.r, col.g, col.b, 0.45), 16.0, true)
-			draw_polyline(pts, Color(1, 1, 1, 0.18), 6.0, true)
+			draw_polyline(pts, Color(col.r, col.g, col.b, 0.45), 16.0 * k0, true)
+			draw_polyline(pts, Color(1, 1, 1, 0.18), 6.0 * k0, true)
 	else:
 		var wob: float = 1.5 * sin(anim_time * 40.0)
-		draw_line(Vector2(x, y_top), Vector2(x, y_bot), col, 12.0 + wob, true)
-		draw_line(Vector2(x + 4, y_top), Vector2(x + 4, y_bot), col.darkened(0.3), 4.0, true)
-		draw_line(Vector2(x - 2, y_top), Vector2(x - 2, y_bot), Color(1, 1, 1, 0.4), 3.0, true)
+		draw_line(Vector2(x, y_top), Vector2(x, y_bot), col, (12.0 + wob) * k0, true)
+		draw_line(Vector2(x + 4.0 * k0, y_top), Vector2(x + 4.0 * k0, y_bot), col.darkened(0.3), 4.0 * k0, true)
+		draw_line(Vector2(x - 2.0 * k0, y_top), Vector2(x - 2.0 * k0, y_bot), Color(1, 1, 1, 0.4), 3.0 * k0, true)
 		if g > 0.5 and s < 0.9:
-			draw_colored_polygon(ellipse_pts(Vector2(x, surf), 18.0 + wob, 6.0, 16), col.lightened(0.3))
+			draw_colored_polygon(ellipse_pts(Vector2(x, surf), (18.0 + wob) * k0, 6.0 * k0, 16), col.lightened(0.3))
 
 # ---------------------------------------------------------------- screens
 
@@ -2265,6 +3260,9 @@ func _draw():
 		"house":
 			draw_background()
 			draw_house()
+		"themes":
+			draw_background()
+			draw_themes()
 	if tab_visible():
 		draw_tab_bar()
 	draw_toast()
@@ -2286,11 +3284,20 @@ func draw_map():
 	draw_vignette()
 
 func draw_play():
+	draw_big_container()
+	var bsc: float = bscale()
 	text_c("LEVEL " + str(current_level), 100.0 + top_pad, 52, Color.WHITE)
 	if fill_kind == "sand":
 		text_c("SAND LEVEL", 150.0 + top_pad, 28, Color(1.0, 0.82, 0.45))
 	elif fill_kind == "gas":
 		text_c("GAS LEVEL", 150.0 + top_pad, 28, Color(0.55, 0.95, 1.0))
+
+	# moves counter + live star rating
+	text_r("MOVES " + str(moves), 690.0, 104.0 + top_pad, 28, Color(1, 1, 1, 0.9))
+	var live: int = star_rating()
+	for sj in 3:
+		draw_star(Vector2(580.0 + float(sj) * 36.0, 140.0 + top_pad), 14.0,
+			Color(1.0, 0.82, 0.3) if sj < live else Color(1, 1, 1, 0.2))
 
 	var st: Dictionary = {}
 	if animating:
@@ -2305,16 +3312,16 @@ func draw_play():
 		if animating and i == anim_from:
 			continue
 		var r: Rect2 = tube_rect(i)
-		var lift: float = LIFT if i == selected else 0.0
+		var lift: float = LIFT * bsc if i == selected else 0.0
 
 		var hop: float = 0.0
 		var fxp: float = -1.0
 		if complete_fx.has(i):
 			fxp = (time_acc - float(complete_fx[i])) / FX_TIME
 			if fxp >= 0.0 and fxp < 1.0:
-				hop = 24.0 * sin(minf(fxp / 0.5, 1.0) * PI)
+				hop = 24.0 * bsc * sin(minf(fxp / 0.5, 1.0) * PI)
 
-		var pivot := Vector2(r.position.x + TUBE_W / 2.0, r.position.y - lift - hop)
+		var pivot := Vector2(r.position.x + r.size.x / 2.0, r.position.y - lift - hop)
 		var is_target: bool = animating and i == anim_to
 		var outline: Color = Color.WHITE
 		var glow := Color(0, 0, 0, 0)
@@ -2326,21 +3333,29 @@ func draw_play():
 			outline = Color.GOLD
 
 		if is_target:
-			var bands_t: Array = make_bands(tubes[i], anim_color, float(st["poured"]))
+			var bands_t: Array = make_bands(shown_colors(tubes[i]), anim_color, float(st["poured"]))
 			draw_bottle(pivot, 0.0, bands_t, false, outline, glow)
 		else:
-			var bands: Array = make_bands(tubes[i], 0, 0.0)
+			var bands: Array = make_bands(shown_colors(tubes[i]), 0, 0.0)
 			draw_bottle(pivot, 0.0, bands, true, outline, glow)
 
+		# happy face + cap on a full bottle
+		if not is_target and is_complete(i):
+			draw_bottle_face(i, pivot)
+			draw_bottle_cap(i, pivot)
+
 		if fxp >= 0.0 and fxp < 1.0 and not is_target and not tubes[i].is_empty():
-			fx_list.append([pivot + Vector2(0, TUBE_H * 0.55), COLORS[tubes[i][0]], fxp])
+			fx_list.append([pivot + Vector2(0, TUBE_H * 0.55 * bsc), COLORS[tubes[i][0]], fxp])
 
 	if animating:
 		draw_stream(st)
 		var src: Array = tubes[anim_from]
 		var colors: Array = src.slice(0, src.size() - anim_count)
 		var poured2: float = st["poured"]
-		var sb: Array = make_bands(colors, anim_color, anim_pour_vol - poured2)
+		# the layer under the poured color is revealed once the pour has finished
+		var reveal: bool = poured2 >= anim_pour_vol - 0.01 \
+				or (not colors.is_empty() and int(colors.back()) == anim_color)
+		var sb: Array = make_bands(shown_colors(colors, reveal), anim_color, anim_pour_vol - poured2)
 		var pos: Vector2 = st["pos"]
 		var ang: float = st["ang"]
 		draw_bottle(pos, ang, sb, false, Color.WHITE)
@@ -2349,9 +3364,28 @@ func draw_play():
 		var e: Array = item
 		draw_complete_fx(e[0], e[1], e[2])
 
+	# praise / combo popups
+	for item in popups:
+		var pp: Dictionary = item
+		var pt: float = float(pp["t"])
+		var pa: float = clampf(1.0 - pt / 1.3, 0.0, 1.0)
+		var pc: Color = pp["col"]
+		var psz: int = int(34.0 * (1.0 + 0.35 * exp(-pt * 8.0)))
+		text_c(str(pp["text"]), float(pp["y"]) - pt * 70.0, psz,
+			Color(pc.r, pc.g, pc.b, pa), float(pp["x"]) - 160.0, 320.0)
+
 	draw_icon_button(menu_rect, "grid", Color(0.35, 0.45, 0.95))
 	draw_icon_button(undo_rect, "undo", Color(1.0, 0.55, 0.15))
 	draw_icon_button(restart_rect, "restart", Color(0.15, 0.75, 0.45))
+
+	# add-tube button (bottle + icon, with a badge showing uses left)
+	var left: int = MAX_EXTRA_TUBES - extra_tubes
+	var add_col := Color(0.25, 0.80, 0.40) if left > 0 else Color(0.35, 0.35, 0.48)
+	draw_icon_button(add_rect, "add", add_col)
+	var badge := Vector2(add_rect.end.x - 6.0, add_rect.position.y + 6.0)
+	draw_circle(badge, 20.0, Color(0.05, 0.02, 0.15))
+	draw_circle(badge, 17.0, Color(1.0, 0.85, 0.25) if left > 0 else Color(0.5, 0.5, 0.6))
+	text_c(str(left), badge.y + 9.0, 24, Color(0.15, 0.08, 0.02), badge.x - 20.0, 40.0)
 
 	# boss banner
 	draw_boss_banner()
@@ -2361,11 +3395,18 @@ func draw_play():
 		if current_level >= TOTAL_LEVELS:
 			msg = "ALL 200 LEVELS DONE!"
 		var wy: float = 260.0 + top_pad
-		var bh: float = 130.0 if current_level < TOTAL_LEVELS else 90.0
+		var bh: float = 210.0 if current_level < TOTAL_LEVELS else 90.0
 		draw_rect(Rect2(0, wy - 70.0, SCREEN_W, bh), Color(0.05, 0.02, 0.15, 0.6))
 		text_c(msg, wy, 64, Color(1.0, 0.9, 0.4))
 		if current_level < TOTAL_LEVELS:
 			text_c("Off to the next level...", wy + 50.0, 32, Color.WHITE)
+			for sj in 3:
+				var appear: float = clampf((reveal_t - 0.3 - float(sj) * 0.35) / 0.3, 0.0, 1.0)
+				var sz: float = 30.0 * (1.0 + 0.5 * (1.0 - appear)) * appear
+				var lit: bool = sj < win_stars
+				if appear > 0.0:
+					draw_star(Vector2(360.0 + (float(sj) - 1.0) * 80.0, wy + 105.0), sz,
+						Color(1.0, 0.82, 0.3) if lit else Color(1, 1, 1, 0.25))
 		draw_confetti()
 
 # ---------------------------------------------------------------- boss background and banner
@@ -2543,7 +3584,7 @@ func draw_settings():
 				Color(1, 1, 1, 0.7), 4.0, true)
 	var r2: Rect2 = settings_rect(2)
 	text_l("INFO & LEGAL", Vector2(60.0, r2.position.y - 14.0), 22, Color(1, 1, 1, 0.6))
-	text_c("Pour Pop  v" + APP_VERSION, 1070.0, 22, Color(1, 1, 1, 0.45))
+	text_c("Pour Colors  v" + APP_VERSION, 1070.0, 22, Color(1, 1, 1, 0.45))
 
 func draw_doc():
 	var titles: Dictionary = {"privacy": "PRIVACY POLICY", "terms": "TERMS & CONDITIONS", "about": "ABOUT"}
@@ -2563,6 +3604,10 @@ func draw_doc():
 const HOUSE_O = Vector2(40.0, 165.0)    # top-left corner of the house picture
 const HOUSE_W = 640.0
 const HOUSE_H = 600.0
+const HIDDEN = -1
+const HIDDEN_COL = Color(1, 1, 1, 0.12)
+const HIDE_FROM_LEVEL = 10 
+const PRAISE = ["NICE!", "GREAT!", "AWESOME!", "SUPER!", "WOW!"]
 
 const PAINT_COLS = [Color(0.62, 0.78, 0.92), Color(0.66, 0.86, 0.72), Color(0.97, 0.72, 0.64)]
 const SOFA_COLS = [Color(0.80, 0.25, 0.28), Color(0.25, 0.45, 0.80), Color(0.55, 0.58, 0.62)]
@@ -2697,6 +3742,26 @@ func open_house():
 	house_sel = -1
 	fade = 0.5
 
+func hides_colors() -> bool:
+	return current_level >= HIDE_FROM_LEVEL
+
+# turns a bottle's colors into what the player may see: only the top group
+# is shown, everything below it becomes HIDDEN
+func shown_colors(arr: Array, reveal_top: bool = true) -> Array:
+	if not hides_colors():
+		return arr
+	var n: int = arr.size()
+	var top_start: int = n
+	if reveal_top and n > 0:
+		var c: int = arr[n - 1]
+		top_start = n - 1
+		while top_start > 0 and int(arr[top_start - 1]) == c:
+			top_start -= 1
+	var out: Array = []
+	for i in n:
+		out.append(arr[i] if i >= top_start else HIDDEN)
+	return out
+	
 func rebuild_house():
 	house_items.clear()
 	house_clean = [false, false, false, false, false, false]
@@ -3652,9 +4717,6 @@ func draw_house():
 	draw_page_header("MY HOUSE", "Upgrades  " + str(house_done) + " / " + str(HOUSE_STEPS.size()))
 	draw_house_scene()
 	draw_house_panel()
-
-# popup shown after clearing a level: the new house job (no longer used)
-func draw_unlock_card():
 	if win_new_part < 0 or win_new_part >= HOUSE_STEPS.size():
 		return
 	var st: Array = HOUSE_STEPS[win_new_part]
@@ -3666,6 +4728,521 @@ func draw_unlock_card():
 	text_c("Open the House tab to do it", 690.0, 24, Color(1, 1, 1, 0.8), card.position.x, card.size.x)
 	if current_level == LB_UNLOCK_LEVEL:
 		text_c("LEADERBOARD UNLOCKED!", 735.0, 28, Color(0.6, 1.0, 0.7), card.position.x, card.size.x)
+
+# ---------------------------------------------------------------- big showcase container
+
+# ---------------------------------------------------------------- big showcase container
+
+const BIG_KINDS = 6
+const BIG_SCALE = 0.62
+const BIG_HALVES = [
+	Vector2(150, 300),   # big bottle
+	Vector2(210, 290),   # funnel
+	Vector2(170, 270),   # drum
+	Vector2(230, 215),   # heart
+	Vector2(250, 200),   # banana
+	Vector2(210, 260),   # flask
+]
+var big_kind: int = 0
+var big_local: PackedVector2Array = PackedVector2Array()
+var big_half: Vector2 = Vector2(150, 300)
+var big_layers: Array = []
+var big_total: int = 1
+var big_fill: float = 0.0
+
+# ---------------------------------------------------------------- bottle layout
+
+func big_zone() -> Rect2:
+	return Rect2(0.0, 172.0 + top_pad, SCREEN_W, 400.0 + extra_h * 0.1)
+
+# the rectangle the player taps to pour a full bottle into the container
+func big_hit_rect() -> Rect2:
+	var zone: Rect2 = big_zone()
+	var center := Vector2(SCREEN_W * 0.5, zone.position.y + zone.size.y * 0.5)
+	return Rect2(center - big_half - Vector2(20, 20), big_half * 2.0 + Vector2(40, 40))
+
+# returns [scale, rows] for the bottles
+func bottle_layout() -> Array:
+	var n: int = tubes.size()
+	if n < 1:
+		return [1.0, 1]
+	var zone: Rect2 = big_zone()
+	var area_h: float = undo_rect.position.y - 22.0 - (zone.end.y + 34.0)
+	var best_s: float = 0.0
+	var best_r: int = 1
+	for r in range(1, 3):
+		var per: int = ceili(float(n) / float(r))
+		var sh: float = (area_h - float(r - 1) * 14.0) / (float(r) * TUBE_H)
+		var sw: float = (SCREEN_W - 40.0 - float(per - 1) * 10.0) / (float(per) * TUBE_W)
+		var s: float = minf(1.0, minf(sh, sw))
+		if s > best_s + 0.001:
+			best_s = s
+			best_r = r
+	return [maxf(best_s, 0.3), best_r]
+
+func bscale() -> float:
+	return float(bottle_layout()[0])
+
+# ---------------------------------------------------------------- big showcase container
+
+var big_shade: Array = []
+var big_grain: Array = []
+var big_puff: Array = []
+var big_xfer: Array = []
+
+func big_raw_poly(kind: int) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	match kind:
+		0:
+			for q in bottle_poly:
+				p.append(q)
+		1:
+			p = PackedVector2Array([Vector2(-1.0, -1.0), Vector2(1.0, -1.0),
+				Vector2(0.2, 0.05), Vector2(0.2, 1.0),
+				Vector2(-0.2, 1.0), Vector2(-0.2, 0.05)])
+		2:
+			for k in 13:
+				var u: float = float(k) / 12.0
+				p.append(Vector2(-(0.82 + 0.18 * sin(PI * u)), lerpf(-1.0, 1.0, u)))
+			for k in range(12, -1, -1):
+				var u2: float = float(k) / 12.0
+				p.append(Vector2(0.82 + 0.18 * sin(PI * u2), lerpf(-1.0, 1.0, u2)))
+		3:
+			for k in 48:
+				var t: float = TAU * float(k) / 48.0
+				var hx: float = 16.0 * pow(sin(t), 3.0)
+				var hy: float = -(13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t))
+				p.append(Vector2(hx, hy))
+		4:
+			var n: int = 20
+			var outer: Array = []
+			var inner: Array = []
+			for k in n + 1:
+				var u3: float = float(k) / float(n)
+				var a: float = lerpf(deg_to_rad(15.0), deg_to_rad(165.0), u3)
+				var w: float = 0.05 + 0.30 * pow(sin(PI * u3), 0.7)
+				var d := Vector2(cos(a), sin(a))
+				outer.append((d * (1.0 + w)).rotated(-0.5))
+				inner.append((d * (1.0 - w)).rotated(-0.5))
+			for q in outer:
+				p.append(q)
+			for k in range(n, -1, -1):
+				p.append(inner[k])
+		_:
+			var ny: float = 0.2
+			var by: float = 0.2 - sqrt(0.64 - ny * ny)
+			var a_r: float = atan2(by - 0.2, ny)
+			var a_l: float = atan2(by - 0.2, -ny) + TAU
+			p.append(Vector2(-ny, -1.0))
+			p.append(Vector2(ny, -1.0))
+			for k in 31:
+				var ang: float = lerpf(a_r, a_l, float(k) / 30.0)
+				p.append(Vector2(cos(ang) * 0.8, 0.2 + sin(ang) * 0.8))
+	return p
+
+func big_scatter(list: Array, count: int, inset: float, r_lo: float, r_hi: float, seed_v: int):
+	list.clear()
+	var inner_a: Array = Geometry2D.offset_polygon(big_local, -inset)
+	if inner_a.is_empty():
+		return
+	var inner: PackedVector2Array = inner_a[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var tries: int = 0
+	while list.size() < count and tries < 12000:
+		tries += 1
+		var p := Vector2(rng.randf_range(-big_half.x, big_half.x), rng.randf_range(-big_half.y, big_half.y))
+		if Geometry2D.is_point_in_polygon(p, inner):
+			list.append([p, rng.randf_range(-1.0, 1.0), rng.randf() * TAU, rng.randf_range(r_lo, r_hi)])
+
+func setup_big_container(l: int):
+	big_kind = (l - 1) % BIG_KINDS
+	var raw: PackedVector2Array = big_raw_poly(big_kind)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for q in raw:
+		lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+		hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+	var ctr: Vector2 = (lo + hi) * 0.5
+	var ext: Vector2 = (hi - lo) * 0.5
+	big_half = BIG_HALVES[big_kind] * BIG_SCALE
+	big_local = PackedVector2Array()
+	for q in raw:
+		big_local.append(Vector2((q.x - ctr.x) / ext.x * big_half.x,
+			(q.y - ctr.y) / ext.y * big_half.y))
+	big_total = BIG_CAP
+	for t in start_state:
+		var arr: Array = t
+		if not arr.is_empty():
+			big_total += 1
+	big_total = BIG_CAP
+	big_layers.clear()
+	big_xfer.clear()
+	big_fill = 0.0
+
+	# glass shading strips
+	big_shade.clear()
+	var defs: Array = [
+		[-0.86, -0.74, Color(1, 1, 1, 0.22)],
+		[-0.74, -0.64, Color(1, 1, 1, 0.07)],
+		[0.70, 0.82, Color(0, 0, 0, 0.12)],
+		[0.82, 0.98, Color(0, 0, 0, 0.22)],
+	]
+	for item in defs:
+		var d: Array = item
+		var x0: float = float(d[0]) * big_half.x
+		var x1: float = float(d[1]) * big_half.x
+		var scol: Color = d[2]
+		var rect := PackedVector2Array([
+			Vector2(x0, -big_half.y - 20.0), Vector2(x1, -big_half.y - 20.0),
+			Vector2(x1, big_half.y + 20.0), Vector2(x0, big_half.y + 20.0)])
+		big_shade.append([Geometry2D.intersect_polygons(big_local, rect), scol])
+
+	# sand grains and gas puffs
+	big_scatter(big_grain, 420, 10.0, 1.8, 3.0, 4242 + l)
+	big_scatter(big_puff, 60, 22.0, 12.0, 22.0, 777 + l)
+
+func spawn_big_transfer(pos: Vector2, col: Color):
+	big_xfer.append({"from": pos, "col": col, "t": 0.0})
+
+func update_big_container(delta: float):
+	if screen != "play":
+		return
+	for item in big_xfer:
+		var f: Dictionary = item
+		f["t"] = float(f["t"]) + delta
+	big_xfer = big_xfer.filter(func(q): return float(q["t"]) < 1.1)
+	var target: float = float(big_layers.size()) / float(big_total)
+	big_fill = lerpf(big_fill, target, minf(1.0, delta * 2.5))
+
+func big_surface_cap(y: float) -> Array:
+	var strip_q := PackedVector2Array([
+		Vector2(-1000.0, y - 1.5), Vector2(1000.0, y - 1.5),
+		Vector2(1000.0, y + 1.5), Vector2(-1000.0, y + 1.5)])
+	var strip: Array = Geometry2D.intersect_polygons(big_local, strip_q)
+	var lo: float = INF
+	var hi: float = -INF
+	for item in strip:
+		var p: PackedVector2Array = item
+		for q in p:
+			lo = minf(lo, q.x)
+			hi = maxf(hi, q.x)
+	if lo > hi:
+		return []
+	var cx: float = (lo + hi) * 0.5
+	var rx: float = (hi - lo) * 0.5
+	var pts := PackedVector2Array()
+	for k in 24:
+		var a: float = TAU * float(k) / 24.0
+		pts.append(Vector2(cx + cos(a) * rx, y + sin(a) * SURFACE_RY * 1.4))
+	return Geometry2D.intersect_polygons(big_local, pts)
+
+func big_fx_for(hi_y: float, lo_y: float) -> Array:
+	var out: Array = []
+	if fill_kind == "liquid":
+		return out
+	var pts: Array = big_grain if fill_kind == "sand" else big_puff
+	for item in pts:
+		var g: Array = item
+		var p: Vector2 = g[0]
+		if p.y >= hi_y and p.y <= lo_y:
+			out.append(g)
+	return out
+
+func draw_big_container():
+	if big_local.size() < 3:
+		return
+	var zone: Rect2 = big_zone()
+	var center := Vector2(SCREEN_W * 0.5, zone.position.y + zone.size.y * 0.5)
+	var full: bool = big_layers.size() >= big_total
+	var ring := PackedVector2Array(big_local)
+	ring.append(big_local[0])
+
+	draw_set_transform(center, 0.0, Vector2.ONE)
+	if full:
+		draw_polyline(ring, Color(1.0, 0.85, 0.3, 0.3), 18.0, true)
+	if can_pour_container(selected):
+		var gp: float = 0.5 + 0.5 * sin(time_acc * 6.0)
+		draw_polyline(ring, Color(1.0, 0.9, 0.4, 0.3 + 0.4 * gp), 14.0, true)
+	if selected != -1 and selected < tubes.size() and is_complete(selected):
+		var gp: float = 0.5 + 0.5 * sin(time_acc * 6.0)
+		draw_polyline(ring, Color(1.0, 0.9, 0.4, 0.35 + 0.45 * gp), 14.0, true)
+	draw_colored_polygon(big_local, Color(1, 1, 1, 0.08))
+
+	# layers
+	var h: float = big_half.y * 2.0
+	var y_bottom: float = big_half.y
+	var fill_y: float = y_bottom - big_fill * h
+	var vis: Array = []
+	for i in big_layers.size():
+		var lo_y: float = y_bottom - float(i) / float(big_total) * h
+		var hi_y: float = maxf(y_bottom - float(i + 1) / float(big_total) * h, fill_y)
+		if hi_y < lo_y - 0.5:
+			vis.append([i, hi_y, lo_y])
+	for n in vis.size():
+		var v: Array = vis[n]
+		var idx: int = v[0]
+		var hy: float = v[1]
+		var ly: float = v[2]
+		var quad := PackedVector2Array([
+			Vector2(-1000.0, hy), Vector2(1000.0, hy),
+			Vector2(1000.0, ly + 0.5), Vector2(-1000.0, ly + 0.5)])
+		var parts: Array = Geometry2D.intersect_polygons(big_local, quad)
+		var col: Color = COLORS[int(big_layers[idx])]
+		var bcap: Array = []
+		
+		var tcap: Array = []
+		if n == vis.size() - 1:
+			tcap = big_surface_cap(hy)
+		fill_material(parts, bcap, tcap, col, big_fx_for(hy, ly))
+
+	# glass shading
+	for item in big_shade:
+		var sd: Array = item
+		var sp: Array = sd[0]
+		var sc: Color = sd[1]
+		fill_polys(sp, sc)
+
+	if big_kind == 2:
+		for u in [0.18, 0.82]:
+			var yy: float = lerpf(-1.0, 1.0, u) * big_half.y
+			var ww: float = (0.82 + 0.18 * sin(PI * u)) * big_half.x
+			draw_line(Vector2(-ww, yy), Vector2(ww, yy), Color(1, 1, 1, 0.3), 4.0, true)
+
+	var edge: Color = Color(1.0, 0.85, 0.3, 0.9) if full else Color(1, 1, 1, 0.85)
+	draw_polyline(ring, edge, 5.0, true)
+
+	# mouth rim for the shapes that have an opening
+	var rim_rx: float = 0.0
+	match big_kind:
+		0:
+			rim_rx = 105.0 * big_half.x / 150.0
+		1:
+			rim_rx = big_half.x
+		5:
+			rim_rx = big_half.x * 0.25
+	if rim_rx > 0.0:
+		var rim: PackedVector2Array = ellipse_pts(Vector2(0.0, -big_half.y), rim_rx, 12.0, 28)
+		draw_colored_polygon(rim, Color(0, 0, 0, 0.2))
+		var rim_line := PackedVector2Array(rim)
+		rim_line.append(rim[0])
+		draw_polyline(rim_line, edge, 3.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if selected != -1 and selected < tubes.size() and is_complete(selected):
+		text_c("TAP HERE TO FILL", zone.end.y + 18.0, 26, Color(1.0, 0.9, 0.4))
+		
+	# material flying from a finished bottle into the container
+	var dst_p := Vector2(center.x, center.y - big_half.y * 0.6)
+	for item in big_xfer:
+		var f: Dictionary = item
+		var src_p: Vector2 = f["from"]
+		var pcol: Color = f["col"]
+		var tt: float = float(f["t"])
+		var ctrl := Vector2((src_p.x + dst_p.x) * 0.5, minf(src_p.y, dst_p.y) - 120.0)
+		for k in 8:
+			var u: float = clampf((tt - float(k) * 0.05) / 0.6, 0.0, 1.0)
+			if u <= 0.0 or u >= 1.0:
+				continue
+			var pa: Vector2 = src_p.lerp(ctrl, u)
+			var pb: Vector2 = ctrl.lerp(dst_p, u)
+			var pp: Vector2 = pa.lerp(pb, u)
+			match fill_kind:
+				"sand":
+					draw_rect(Rect2(pp - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), pcol.darkened(0.06))
+				"gas":
+					draw_circle(pp, 12.0, Color(pcol.r, pcol.g, pcol.b, 0.35))
+				_:
+					draw_circle(pp, 8.0 * (1.0 - 0.3 * u), pcol)
+					draw_circle(pp + Vector2(-2.0, -2.0), 2.5, Color(1, 1, 1, 0.5))
+				
+# ---------------------------------------------------------------- big container (a real bottle)
+
+const BIG_CAP = 4
+const BIG_MOUTH_DROP = 30.0
+var big_unit: float = 1.0
+var big_lv: Array = []
+var big_band_cache: Dictionary = {}
+var big_cap_cache: Dictionary = {}
+var big_fx_cache: Dictionary = {}
+
+# part of the container between two heights (height = -y, bottom is negative)
+func big_clip(h_lo: float, h_hi: float) -> Array:
+	var quad := PackedVector2Array([
+		Vector2(-1000.0, -h_hi), Vector2(1000.0, -h_hi),
+		Vector2(1000.0, -h_lo), Vector2(-1000.0, -h_lo)])
+	return Geometry2D.intersect_polygons(big_local, quad)
+
+func big_level(v: float) -> float:
+	var lo: float = -big_half.y
+	var hi: float = big_half.y
+	for k in 14:
+		var mid: float = (lo + hi) * 0.5
+		if polys_area(big_clip(-3000.0, mid)) < v:
+			lo = mid
+		else:
+			hi = mid
+	return (lo + hi) * 0.5
+
+func big_fx_polys(polys: Array) -> Array:
+	var out: Array = []
+	if fill_kind == "liquid":
+		return out
+	var pts: Array = big_grain if fill_kind == "sand" else big_puff
+	for item in pts:
+		var g: Array = item
+		var p: Vector2 = g[0]
+		for pl in polys:
+			var poly: PackedVector2Array = pl
+			if poly.size() >= 3 and Geometry2D.is_point_in_polygon(p, poly):
+				out.append(g)
+				break
+	return out
+
+func big_bands(colors: Array, extra_color: int, extra_vol: float) -> Array:
+	var bands: Array = []
+	var v: float = 0.0
+	for item in colors:
+		var c: int = item
+		var merged: bool = false
+		if not bands.is_empty():
+			var last: Array = bands.back()
+			if int(last[0]) == c:
+				last[2] = v + big_unit
+				merged = true
+		if not merged:
+			bands.append([c, v, v + big_unit])
+		v += big_unit
+	if extra_vol > 1.0:
+		var added: bool = false
+		if not bands.is_empty():
+			var last2: Array = bands.back()
+			if int(last2[0]) == extra_color:
+				last2[2] = v + extra_vol
+				added = true
+		if not added:
+			bands.append([extra_color, v, v + extra_vol])
+	return bands
+
+func big_liquid_polys(bands: Array) -> Array:
+	var result: Array = []
+	var h_lo: float = -big_half.y - 2.0
+	var prev_h: float = 0.0
+	for idx in bands.size():
+		var b: Array = bands[idx]
+		var h_hi: float = big_level(float(b[2]))
+		var bottom_cap: Array = []
+		var top_cap: Array = []
+		if idx > 0:
+			bottom_cap = big_surface_cap(prev_h)
+		if idx == bands.size() - 1:
+			top_cap = big_surface_cap(h_hi)
+		result.append([b[0], big_clip(h_lo, h_hi), bottom_cap, top_cap])
+		prev_h = h_hi
+		h_lo = h_hi - 0.6
+	return result
+
+# ---- drawing the big container
+
+func draw_big_tube(st: Dictionary):
+	if big_local.size() < 3 or tubes.is_empty():
+		return
+	var r: Rect2 = tube_rect(0)
+	var arr: Array = tubes[0]
+	var outline: Color = Color.WHITE
+	if selected == 0:
+		outline = Color.GOLD
+	var ring := PackedVector2Array(big_local)
+	ring.append(big_local[0])
+
+	draw_set_transform(r.get_center(), 0.0, Vector2.ONE)
+	if selected == 0:
+		draw_polyline(ring, Color(1.0, 0.85, 0.3, 0.3), 18.0, true)
+	draw_colored_polygon(big_local, Color(1, 1, 1, 0.08))
+
+	var dyn: bool = animating and (anim_to == 0 or anim_from == 0)
+	if dyn:
+		var layers: float = float(st["layers"])
+		var bands: Array = []
+		if anim_to == 0:
+			bands = big_bands(shown_colors(arr), anim_color, layers * big_unit)
+		else:
+			var colors: Array = arr.slice(0, arr.size() - anim_count)
+			var reveal: bool = layers >= float(anim_count) - 0.01 \
+					or (not colors.is_empty() and int(colors.back()) == anim_color)
+			bands = big_bands(shown_colors(colors, reveal), anim_color,
+				(float(anim_count) - layers) * big_unit)
+		for item in big_liquid_polys(bands):
+			var e: Array = item
+			var flat2: Array = e[1]
+			if int(e[0]) == HIDDEN:
+				fill_polys(flat2, HIDDEN_COL)
+				draw_hidden_mark(flat2)
+				continue
+			var col2: Color = COLORS[e[0]]
+			var bcap2: Array = e[2]
+			var tcap2: Array = e[3]
+			fill_material(flat2, bcap2, tcap2, col2, big_fx_polys(flat2))
+	else:
+		var bands2: Array = big_bands(shown_colors(arr), 0, 0.0)
+		for i in bands2.size():
+			var b: Array = bands2[i]
+			var lo: int = roundi(float(b[1]) / big_unit)
+			var hi: int = roundi(float(b[2]) / big_unit)
+			var key := Vector2i(lo, hi)
+			var flat: Array = []
+			if big_band_cache.has(key):
+				flat = big_band_cache[key]
+			if int(b[0]) == HIDDEN:
+				fill_polys(flat, HIDDEN_COL)
+				draw_hidden_mark(flat)
+				continue
+			var col: Color = COLORS[b[0]]
+			var bcap: Array = []
+			if lo > 0 and big_cap_cache.has(lo):
+				bcap = big_cap_cache[lo]
+			var tcap: Array = []
+			if i == bands2.size() - 1 and big_cap_cache.has(hi):
+				tcap = big_cap_cache[hi]
+			var fx: Array = []
+			if big_fx_cache.has(key):
+				fx = big_fx_cache[key]
+			fill_material(flat, bcap, tcap, col, fx)
+
+	for item in big_shade:
+		var sd: Array = item
+		var sp: Array = sd[0]
+		var scol: Color = sd[1]
+		fill_polys(sp, scol)
+
+	if big_kind == 2:
+		for u in [0.18, 0.82]:
+			var yy: float = lerpf(-1.0, 1.0, u) * big_half.y
+			var ww: float = (0.82 + 0.18 * sin(PI * u)) * big_half.x
+			draw_line(Vector2(-ww, yy), Vector2(ww, yy), Color(1, 1, 1, 0.3), 4.0, true)
+
+	draw_polyline(ring, outline, 5.0, true)
+
+	var rim_rx: float = 0.0
+	match big_kind:
+		0:
+			rim_rx = 105.0 * big_half.x / 150.0
+		1:
+			rim_rx = big_half.x
+		5:
+			rim_rx = big_half.x * 0.25
+	if rim_rx > 0.0:
+		var rim: PackedVector2Array = ellipse_pts(Vector2(0.0, -big_half.y), rim_rx, 12.0, 28)
+		draw_colored_polygon(rim, Color(0, 0, 0, 0.2))
+		var rim_line := PackedVector2Array(rim)
+		rim_line.append(rim[0])
+		draw_polyline(rim_line, outline, 3.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+# ---- pouring
+
+
+func stream_pt(a: Vector2, c: Vector2, b: Vector2, u: float) -> Vector2:
+	return a.lerp(c, u).lerp(c.lerp(b, u), u)
 
 # small message above the tab bar
 func draw_toast():
@@ -3719,37 +5296,45 @@ func draw_tab_icon(i: int, c: Vector2, s: float, col: Color, hole: Color):
 				draw_line(c + d * 0.55 * h, c + d * 1.02 * h, col, 0.42 * h, true)
 			draw_circle(c, 0.75 * h, col)
 			draw_circle(c, 0.3 * h, hole)
+		4:
+			# paint palette (themes)
+			draw_circle(c, 0.95 * h, col)
+			draw_circle(c + Vector2(0.5 * h, 0.5 * h), 0.3 * h, hole)
+			for d in [Vector2(-0.45, -0.2), Vector2(0.0, -0.55), Vector2(0.45, -0.2), Vector2(-0.4, 0.35)]:
+				var dv: Vector2 = d
+				draw_circle(c + dv * h, 0.17 * h, hole)
+				
+func tab_bubble_color(ps: float) -> Color:
+	if ps < 1.0:
+		return TAB_COLORS[0].lerp(TAB_COLORS[1], ps)
+	return TAB_COLORS[1].lerp(TAB_COLORS[2], ps - 1.0)
 
 func draw_tab_bar():
 	var bar: Rect2 = tab_rect
-	var tab_w: float = bar.size.x / 2.0
+	var tab_w: float = bar.size.x / 3.0
 	draw_style_box(tab_style, bar)
 
-	# colour of the floating bubble blends between the two tabs while it moves
-	var pos: float = clampf(tab_pos, 0.0, 1.0)
-	var bub_col: Color = TAB_COLORS[0].lerp(TAB_COLORS[1], pos)
+	var pos: float = clampf(tab_pos, 0.0, 2.0)
+	var bub_col: Color = tab_bubble_color(pos)
 	var bcx: float = bar.position.x + tab_w * (pos + 0.5)
 	var bcy: float = bar.position.y + 22.0
 
-	# glow under the bubble
 	for k in 5:
 		draw_circle(Vector2(bcx, bcy + 6.0), 78.0 - float(k) * 9.0,
 			Color(bub_col.r, bub_col.g, bub_col.b, 0.06))
-	# dark ring that makes the bubble look cut into the bar
 	draw_circle(Vector2(bcx, bcy), 60.0, TAB_BAR_COL)
 	draw_circle(Vector2(bcx, bcy), 52.0, bub_col.darkened(0.3))
 	draw_circle(Vector2(bcx, bcy - 2.0), 49.0, bub_col)
 	draw_circle(Vector2(bcx - 15.0, bcy - 20.0), 17.0, Color(1, 1, 1, 0.28))
 	draw_arc(Vector2(bcx, bcy), 52.0, 0.0, TAU, 40, Color(1, 1, 1, 0.55), 3.0, true)
-	# twinkles around the bubble
 	var tw1: float = 0.5 + 0.5 * sin(time_acc * 3.0)
 	var tw2: float = 0.5 + 0.5 * sin(time_acc * 3.0 + 2.0)
 	draw_sparkle(Vector2(bcx + 46.0, bcy - 40.0), 4.0 + 5.0 * tw1, Color(1, 1, 1, 0.5 + 0.5 * tw1))
 	draw_sparkle(Vector2(bcx - 52.0, bcy - 26.0), 3.0 + 4.0 * tw2, Color(1, 1, 1, 0.4 + 0.5 * tw2))
 
-	var labels: Array = ["Story", "Settings"]
-	var icons: Array = [1, 3]      # 1 = map pin, 3 = gear (see draw_tab_icon)
-	for i in 2:
+	var labels: Array = ["Story", "Themes", "Settings"]
+	var icons: Array = [1, 4, 3]      # map pin, palette, gear
+	for i in 3:
 		var a: float = clampf(1.0 - absf(pos - float(i)), 0.0, 1.0)
 		var cx: float = bar.position.x + tab_w * (float(i) + 0.5)
 		var cy: float = lerpf(bar.position.y + 52.0, bcy, a)

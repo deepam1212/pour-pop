@@ -8,12 +8,17 @@
 
 config_version=5
 
+[admob]
+
+general/ios/app_id="ca-app-pub-8811953977011097~7899934954"
+
 [application]
 
 config/name="Pour Colors"
 run/main_scene="uid://b88lq25fulcpp"
 config/features=PackedStringArray("4.7", "Mobile")
 boot_splash/bg_color=Color(0.09411765, 0.050980393, 0.27450982, 1)
+boot_splash/show_image=false
 boot_splash/stretch_mode=4
 boot_splash/image="uid://dl5dwy3s16q6x"
 config/icon="res://icon.svg"
@@ -26,6 +31,10 @@ window/size/viewport_height=1280
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/admob/plugin.cfg")
 
 [physics]
 

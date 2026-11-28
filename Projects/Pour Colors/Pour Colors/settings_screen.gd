@@ -16,14 +16,9 @@ const SUPPORT_EMAIL = "deepamsharma668@gmail.com"
 const APP_VERSION = "1.0.0"
 
 # built-in text pages.
-const DOC_PRIVACY = "Last updated: October 30, 2026\n\nPour Pop does not collect, store or share any personal information.\n\nThe game has no accounts, no ads, no in-app purchases and no analytics or tracking tools.\n\nYour game progress and settings are saved only on your device. They are never sent to us or to any third party. Deleting the app removes this data.\n\nWe do not sell personal data or share it with third parties.\n\nPour Pop does not collect personal information from anyone, including children under 13.\n\nIf our practices change, we will update this policy.\n\nQuestions? Contact Deepam Sharma at deepamsharma668@gmail.com"
-
-const DOC_TERMS = "Last updated: October 30, 2026\n\nBy installing or playing Pour Pop you agree to these terms.\n\n1. License: Deepam Sharma grants you a personal, non-exclusive, non-transferable license to use the game for your own non-commercial entertainment.\n\n2. You may not copy, modify, sell, redistribute or reverse engineer the game, or use it for any unlawful purpose.\n\n3. Your progress and settings are stored only on your device. Deleting the app removes them.\n\n4. The game is provided \"as is\" without warranties. To the extent permitted by law, we are not liable for indirect or consequential losses, loss of progress, or problems caused by your device.\n\n5. We may update these terms or the game at any time. Continuing to play means you accept the changes.\n\nContact: deepamsharma668@gmail.com"
-
-const DOC_ABOUT = "Pour Pop is a relaxing color-sorting puzzle.\n\nPour liquids, sand and gas between the bottles until every bottle holds just one color.\n\n100 levels are waiting for you, from easy to tricky.\n\nThank you for playing!"
-
+const DOC_PRIVACY = "Last updated: November 28, 2026\n\nPour Colors does not require an account. We do not collect your name, email or other personal details.\n\nAds: The game shows ads from Google AdMob. AdMob may collect your device advertising ID, IP address, device type and approximate location to show ads and measure results. See Google's privacy policy at policies.google.com/privacy\n\nIn the EEA, UK and Switzerland, we ask for your consent before showing personalized ads. On iPhone, we ask permission before tracking. You can change this in Settings > Privacy & Security > Tracking.\n\nYour progress and settings are saved only on your device. Deleting the app removes them.\n\nThe game has no in-app purchases. We do not sell your personal data.\n\nPour Colors is not directed to children under 13. We do not knowingly collect personal information from children under 13.\n\nQuestions? Deepam Sharma, deepamsharma668@gmail.com"
+const DOC_TERMS = "Last updated: November 28, 2026\n\nBy installing or playing Pour Colors you agree to these terms.\n\n1. License: Deepam Sharma grants you a personal, non-exclusive, non-transferable license to use the game for your own non-commercial entertainment.\n\n2. You may not copy, modify, sell, redistribute or reverse engineer the game. You may not use it for any unlawful purpose.\n\n3. Ads: The game is free and shows ads. Ads are provided by third parties. We are not responsible for the content of third-party ads or for sites and apps they link to. You may not click ads in an artificial or fraudulent way.\n\n4. Your progress and settings are stored only on your device. Deleting the app removes them.\n\n5. The game is provided \"as is\" without warranties. To the extent permitted by law, we are not liable for indirect or consequential losses, loss of progress, or problems caused by your device.\n\n6. We may update these terms or the game at any time. Continuing to play means you accept the changes.\n\nContact: deepamsharma668@gmail.com"
 var doc_kind: String = ""
-
 var doc_lines: Array = []
 
 func open_settings():
@@ -90,7 +85,7 @@ func activate_setting(i: int):
 		"rate":
 			open_link(RATE_URL)
 		"contact":
-			open_link("mailto:" + SUPPORT_EMAIL + "?subject=Pour%20Pop%20support")
+			open_link("mailto:" + SUPPORT_EMAIL + "?subject=Pour%20Colors%20support")
 
 # ---------------------------------------------------------------- settings
 

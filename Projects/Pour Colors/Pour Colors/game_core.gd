@@ -18,6 +18,9 @@ const SCREEN_W = 720.0
 const SCREEN_H = 1280.0
 
 # levels and ads
+const MAX_AD_CLICKS_PER_DAY = 3
+var ad_click_day: String = ""
+var ad_clicks_today: int = 0
 const TOTAL_LEVELS = 200
 const AD_EVERY = 5
 const AD_TIME = 3.0
@@ -81,7 +84,13 @@ const WIN_DELAY = 2.4
 
 # boss levels (every 10th level)
 const BOSS_INTRO_TIME = 2.2
+const UNDO_LIMIT = 5            # undos per level (makes every move matter)
 
+var moves: int = 0
+var par_moves: int = 0
+var undos_left: int = UNDO_LIMIT
+var level_stars: Dictionary = {}   # level -> best stars (1..3)
+var win_stars: int = 0
 var tubes: Array = []
 var start_state: Array = []
 var selected: int = -1
@@ -225,6 +234,7 @@ var card_style: StyleBoxFlat
 var row_styles: Dictionary = {}
 var toggle_on_style: StyleBoxFlat
 var toggle_off_style: StyleBoxFlat
+var cap_fx: Dictionary = {}
 
 # sound
 var sfx: Dictionary = {}
@@ -258,7 +268,10 @@ func _exit_tree():
 func load_progress():
 	var cf := ConfigFile.new()
 	if cf.load("user://progress.cfg") == OK:
+		ad_click_day = str(cf.get_value("ads", "day", ""))
+		ad_clicks_today = int(cf.get_value("ads", "clicks", 0))
 		unlocked = int(cf.get_value("game", "unlocked", 1))
+		level_stars = cf.get_value("game", "stars", {})
 		completed = int(cf.get_value("game", "completed", 0))
 		sound_on = bool(cf.get_value("settings", "sound", true))
 		music_on = bool(cf.get_value("settings", "music", true))
@@ -272,6 +285,9 @@ func load_progress():
 
 func save_progress():
 	var cf := ConfigFile.new()
+	cf.set_value("ads", "day", ad_click_day)
+	cf.set_value("ads", "clicks", ad_clicks_today)
+	cf.set_value("game", "stars", level_stars)
 	cf.set_value("game", "unlocked", unlocked)
 	cf.set_value("game", "completed", completed)
 	cf.set_value("settings", "sound", sound_on)
@@ -597,8 +613,27 @@ func is_boss(l: int) -> bool:
 # call, and call finish_level_transition() from its "closed" and
 # "failed to show" signals. If no ad is ready, call it immediately.
 func show_ad():
+	if not ads_allowed():
+		finish_level_transition()   # skip the ad, keep playing
+		return
 	screen = "ad"
 	ad_timer = 0.0
+
+func roll_ad_day():
+	var today: String = Time.get_date_string_from_system()
+	if today != ad_click_day:
+		ad_click_day = today
+		ad_clicks_today = 0
+
+func ads_allowed() -> bool:
+	roll_ad_day()
+	return ad_clicks_today < MAX_AD_CLICKS_PER_DAY
+
+# connect your ad plugin's "ad clicked" signal/callback to this
+func on_ad_clicked():
+	roll_ad_day()
+	ad_clicks_today += 1
+	save_progress()
 
 # after a win (and after the ad): go straight to the next level (the map only opens at launch or from the menu button)
 func finish_level_transition():
@@ -1077,26 +1112,13 @@ func level_material(l: int) -> String:
 	return "liquid"
 
 func level_config(l: int) -> Array:
-	match l:
-		1:
-			return [2, 2]
-		2:
-			return [3, 2]
-		3:
-			return [3, 2]
-		4:
-			return [4, 2]
-	# a new color every 5 levels (4 colors at level 5, 10 colors at level 35)
-	var colors: int = clampi(3 + floori(float(l) / 5.0), 4, 10)
-	var empty: int = 2
-	if l >= 15 and l < 40:
-		empty = 1 if l % 3 == 0 else 2
-	elif l >= 40:
-		empty = 2 if l % 4 == 0 else 1   # every 4th level is a "breather"
-	# boss levels: one extra color and fewer empty bottles
+	var colors: int = clampi(4 + floori(float(l - 1) / 4.0), 4, 10)
+	var empty: int = 2 if l <= 2 else 1
+	if l > 6 and l % 7 == 0:
+		empty = 2                      # breather
 	if is_boss(l):
 		colors = clampi(colors + 1, 5, 10)
-		empty = 1 if l >= 30 else 2
+		empty = 1
 	return [colors, empty]
 
 func start_level(l: int):
@@ -1131,12 +1153,15 @@ func mix_score() -> float:
 
 # how mixed a level must be: rises steadily with the level number
 func target_mix(l: int) -> float:
-	var m: float = clampf(0.35 + float(l) * 0.005, 0.35, 0.80)
+	var m: float = clampf(0.60 + float(l) * 0.005, 0.60, 0.90)
 	if is_boss(l):
-		m = minf(m + 0.05, 0.85)
+		m = minf(m + 0.05, 0.93)
 	return m
 	
 func reset_play_state():
+	moves = 0
+	undos_left = UNDO_LIMIT
+	win_stars = 0
 	history.clear()
 	complete_fx.clear()
 	confetti.clear()
@@ -1147,6 +1172,8 @@ func reset_play_state():
 	animating = false
 	anim_from = -1
 	anim_to = -1
+	complete_fx.clear()
+	cap_fx.clear()
 	if water != null:
 		water.stop()
 
@@ -1157,8 +1184,13 @@ func restart_level():
 		tubes.append(arr.duplicate())
 	reset_play_state()
 
+func has_complete_tube() -> bool:
+	for i in tubes.size():
+		if is_complete(i):
+			return true
+	return false
+
 func generate_level(num_colors: int, empty: int, level: int):
-	# every level gets its own color set (same every time the level is played)
 	var palette: Array = []
 	for i in COLORS.size():
 		palette.append(i)
@@ -1174,7 +1206,7 @@ func generate_level(num_colors: int, empty: int, level: int):
 	var best: Array = []
 	var best_score: float = -1.0
 	var attempts: int = 0
-	while true:
+	while attempts < 80:
 		attempts += 1
 		tubes.clear()
 		for c in num_colors:
@@ -1184,7 +1216,8 @@ func generate_level(num_colors: int, empty: int, level: int):
 			tubes.append(t)
 		for e in empty:
 			tubes.append([])
-		var steps: int = mini(60 + level * 6, 500) + num_colors * 20
+		# many reverse moves = a deeper, harder scramble
+		var steps: int = mini(150 + level * 8, 700) + num_colors * 30
 		for s in steps:
 			var options: Array = []
 			for a in tubes.size():
@@ -1202,7 +1235,8 @@ func generate_level(num_colors: int, empty: int, level: int):
 				break
 			var mv: Array = options.pick_random()
 			tubes[mv[1]].append(tubes[mv[0]].pop_back())
-		if check_win():
+		# reject boards that are solved or already contain a finished bottle
+		if check_win() or has_complete_tube():
 			continue
 		var sc: float = mix_score()
 		if sc > best_score:
@@ -1211,41 +1245,16 @@ func generate_level(num_colors: int, empty: int, level: int):
 			for t2 in tubes:
 				var arr2: Array = t2
 				best.append(arr2.duplicate())
-		if sc >= need or attempts >= 25:
+		if sc >= need:
 			break
+	if best.is_empty():
+		best = tubes.duplicate(true)
 	tubes.clear()
 	for t3 in best:
 		var arr3: Array = t3
 		tubes.append(arr3.duplicate())
-	while true:
-		tubes.clear()
-		for c in num_colors:
-			var t: Array = []
-			for k in CAPACITY:
-				t.append(c)
-			tubes.append(t)
-		for e in empty:
-			tubes.append([])
-		var steps: int = mini(30 + level * 4, 300) + num_colors * 10
-		for s in steps:
-			var options: Array = []
-			for a in tubes.size():
-				var ta: Array = tubes[a]
-				if ta.is_empty():
-					continue
-				var b: int = ta.back()
-				if ta.size() > 1 and ta[ta.size() - 2] != b:
-					continue
-				for d in tubes.size():
-					var td: Array = tubes[d]
-					if d != a and td.size() < CAPACITY:
-						options.append([a, d])
-			if options.is_empty():
-				break
-			var mv: Array = options.pick_random()
-			tubes[mv[1]].append(tubes[mv[0]].pop_back())
-		if not check_win():
-			break
+	# par = a fair "3 star" move count for this board
+	par_moves = num_colors * 3 + empty + floori(float(level) / 10.0)
 # ---------------------------------------------------------------- layout
 
 func tube_rect(i: int) -> Rect2:
@@ -1393,7 +1402,7 @@ func handle_tap(pos: Vector2):
 			play_sfx("click")
 		selected = -1
 	elif selected == -1:
-		if not tubes[idx2].is_empty():
+		if not tubes[idx2].is_empty() and not is_complete(idx2):
 			selected = idx2
 			play_sfx("select")
 	elif selected == idx2:
@@ -1403,7 +1412,7 @@ func handle_tap(pos: Vector2):
 		var count: int = mini(top_group_size(selected), CAPACITY - tubes[idx2].size())
 		start_move(selected, idx2, count, true)
 	else:
-		if tubes[idx2].is_empty():
+		if tubes[idx2].is_empty() or is_complete(idx2):
 			selected = -1
 			play_sfx("invalid")
 		else:
@@ -1416,6 +1425,8 @@ func start_move(from: int, to: int, count: int, record: bool):
 	var lifted: bool = (from == selected)
 	var r: Rect2 = tube_rect(from)
 	var lift: float = LIFT if lifted else 0.0
+	cap_fx.erase(from)
+	cap_fx.erase(to)
 	complete_fx.erase(from)
 	complete_fx.erase(to)
 	anim_home = Vector2(r.position.x + TUBE_W / 2.0, r.position.y - lift)
@@ -1449,6 +1460,7 @@ func _on_anim_done():
 		dst.append(src.pop_back())
 	if anim_record:
 		history.append([anim_from, anim_to, anim_count])
+		moves += 1
 	var finished_tube: int = anim_to
 	animating = false
 	anim_from = -1
@@ -1459,6 +1471,8 @@ func _on_anim_done():
 	elif anim_record and is_complete(finished_tube):
 		play_sfx("complete")
 		complete_fx[finished_tube] = time_acc
+	if is_complete(anim_to):
+		cap_fx[anim_to] = time_acc
 
 func do_win():
 	if won:
@@ -1471,6 +1485,8 @@ func do_win():
 	win_wait = WIN_DELAY
 	reveal_t = 0.0
 	completed = maxi(completed, current_level)
+	win_stars = stars_for(moves)
+	level_stars[current_level] = maxi(int(level_stars.get(current_level, 0)), win_stars)
 	if current_level < TOTAL_LEVELS and current_level + 1 > unlocked:
 		unlocked = current_level + 1
 	save_progress()
@@ -1482,10 +1498,25 @@ func do_win():
 			complete_fx[i] = time_acc + k2 * 0.12
 			k2 += 1
 
+func stars_for(m: int) -> int:
+	if m <= par_moves:
+		return 3
+	if m <= int(ceil(par_moves * 1.4)):
+		return 2
+	return 1
+
+func total_stars() -> int:
+	var s: int = 0
+	for k in level_stars.keys():
+		s += int(level_stars[k])
+	return s
+
 func undo():
-	if history.is_empty():
+	if history.is_empty() or undos_left <= 0:
 		play_sfx("invalid")
 		return
+	undos_left -= 1
+	moves += 1                     # undo costs a move, so stars stay earned
 	var m: Array = history.pop_back()
 	start_move(m[1], m[0], m[2], false)
 
@@ -2194,8 +2225,22 @@ func fill_material(flat: Array, bcap: Array, tcap: Array, col: Color, fx: Array)
 			fill_polys(bcap, col)
 			fill_polys(tcap, col.lightened(0.3))
 
-func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outline: Color, glow: Color = Color(0, 0, 0, 0)):
-	draw_set_transform(pivot, angle, Vector2.ONE)
+# screw cap in bottle-local coordinates (y = 0 is the mouth); lift = pixels above the mouth
+func draw_cap(col: Color, lift: float):
+	var cw: float = NECK_W / 2.0 + 7.0
+	var y: float = -lift
+	var base: Color = col.darkened(0.2)
+	draw_colored_polygon(ellipse_pts(Vector2(0, y + 2.0), cw, 7.0, 20), base.darkened(0.2))
+	draw_rect(Rect2(-cw, y - 26.0, cw * 2.0, 28.0), base)
+	for k in range(-3, 4):
+		draw_line(Vector2(k * 8.0, y - 24.0), Vector2(k * 8.0, y), base.darkened(0.25), 2.0)
+	draw_colored_polygon(ellipse_pts(Vector2(0, y - 26.0), cw, 8.0, 20), base.lightened(0.25))
+	draw_colored_polygon(ellipse_pts(Vector2(0, y - 26.0), cw - 8.0, 4.5, 16), base.lightened(0.1))
+	draw_line(Vector2(-cw + 6.0, y - 18.0), Vector2(-cw + 6.0, y - 4.0),
+		Color(1, 1, 1, 0.35 * col.a), 3.0, true)
+
+func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outline: Color, glow: Color = Color(0, 0, 0, 0), cap_col: Color = Color(0, 0, 0, 0), cap_lift: float = 0.0, scl: Vector2 = Vector2.ONE):
+	draw_set_transform(pivot, angle, scl)
 	if glow.a > 0.0:
 		draw_polyline(bottle_poly, glow, TUBE_BORDER + 14.0, true)
 	draw_colored_polygon(bottle_poly, Color(1, 1, 1, 0.08))
@@ -2248,6 +2293,8 @@ func draw_bottle(pivot: Vector2, angle: float, bands: Array, steady: bool, outli
 	draw_line(Vector2(-bx + 15, NECK_H + SHOULDER_H + 24),
 		Vector2(-bx + 15, TUBE_H - 44), Color(1, 1, 1, 0.3), 4.0, true)
 	draw_circle(Vector2(-nx + 9, NECK_H - 12), 3.0, Color(1, 1, 1, 0.55))
+	if cap_col.a > 0.0:
+		draw_cap(cap_col, cap_lift)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func draw_stream(st: Dictionary):
@@ -2339,6 +2386,142 @@ func draw_ad():
 		draw_button(ad_btn, "CONTINUE", 40, Color(0.2, 0.6, 0.3))
 
 func draw_play():
+	text_c("LEVEL " + str(current_level), 100.0, 52, Color.WHITE)
+	text_c("MOVES " + str(moves) + "   PAR " + str(par_moves), 232.0, 26, Color(1, 1, 1, 0.8))
+	
+	# undo button label (after draw_icon_button for undo):
+	text_c(str(undos_left), undo_rect.position.y + undo_rect.size.y + 28.0, 22,
+		Color(1, 1, 1, 0.7), undo_rect.position.x, undo_rect.size.x)
+
+	# star row on the win banner (inside "if won:" after LEVEL COMPLETE):
+	for si in 3:
+		var sc2: Color = Color(1.0, 0.85, 0.2, a) if si < win_stars else Color(1, 1, 1, 0.2 * a)
+		draw_sparkle(Vector2(290.0 + si * 70.0, 1100.0), 26.0, sc2)
+
+	# total stars on the map header (draw_map, under the LEVEL text):
+	text_c("STARS " + str(total_stars()), 200.0, 22, Color(1.0, 0.85, 0.3))
+	if fill_kind == "sand":
+		text_c("SAND LEVEL", 150.0, 28, Color(1.0, 0.82, 0.45))
+	elif fill_kind == "gas":
+		text_c("GAS LEVEL", 150.0, 28, Color(0.55, 0.95, 1.0))
+
+	if is_boss(current_level):
+		text_c("BOSS LEVEL", 190.0, 26, Color(1.0, 0.45, 0.45))
+	else:
+		var tier: String = "EASY"
+		if current_level >= 60:
+			tier = "EXPERT"
+		elif current_level >= 30:
+			tier = "HARD"
+		elif current_level >= 10:
+			tier = "MEDIUM"
+		text_c(tier, 190.0, 24, Color(1, 1, 1, 0.6))
+
+	var st: Dictionary = {}
+	if animating:
+		st = anim_state()
+
+	for i in tubes.size():
+		draw_shadow(tube_rect(i))
+
+	var fx_list: Array = []
+
+	# ---- every tube except the one being poured out
+	for i in tubes.size():
+		if animating and i == anim_from:
+			continue
+		var r: Rect2 = tube_rect(i)
+		var lift: float = LIFT if i == selected else 0.0
+
+		var hop: float = 0.0
+		var fxp: float = -1.0
+		if complete_fx.has(i):
+			fxp = (time_acc - float(complete_fx[i])) / FX_TIME
+			if fxp >= 0.0 and fxp < 1.0:
+				hop = 24.0 * sin(minf(fxp / 0.5, 1.0) * PI)
+
+		var colors: Array = tubes[i]
+		var extra_color: int = 0
+		var extra_vol: float = 0.0
+		if animating and i == anim_to:
+			extra_color = anim_color
+			extra_vol = float(st["poured"])
+		var bands: Array = make_bands(colors, extra_color, extra_vol)
+		var steady: bool = extra_vol <= 1.0
+
+		var outline := Color(1, 1, 1, 0.85)
+		var glow := Color(0, 0, 0, 0)
+		if i == selected:
+			outline = Color(1.0, 0.92, 0.45)
+			glow = Color(1.0, 0.9, 0.4, 0.25)
+		if fxp >= 0.0 and fxp < 1.0:
+			glow = Color(1.0, 1.0, 0.6, 0.4 * (1.0 - fxp))
+			if not colors.is_empty():
+				fx_list.append([Vector2(r.position.x + TUBE_W / 2.0,
+					r.position.y + TUBE_H * 0.5), COLORS[colors[0]], fxp])
+
+		# cap + landing squash
+		var cap_col := Color(0, 0, 0, 0)
+		var cap_lift: float = 0.0
+		var sq_y: float = 1.0
+		if is_complete(i):
+			var base_col: Color = COLORS[colors[0]]
+			if cap_fx.has(i):
+				var ct: float = time_acc - float(cap_fx[i])
+				var cu: float = clampf((ct - 0.45) / 0.3, 0.0, 1.0)
+				cap_lift = 70.0 * (1.0 - cu * cu)
+				cap_col = Color(base_col.r, base_col.g, base_col.b, clampf((ct - 0.35) / 0.1, 0.0, 1.0))
+				if ct > 0.75:
+					var cs: float = ct - 0.75
+					sq_y = 1.0 - 0.05 * exp(-5.0 * cs) * sin(cs * 25.0)
+			else:
+				cap_col = Color(base_col.r, base_col.g, base_col.b, 1.0)
+		var sq_x: float = 2.0 - sq_y
+		# keep the bottom of the bottle on the ground while it squashes
+		var pivot := Vector2(r.position.x + TUBE_W / 2.0,
+			r.position.y - lift - hop + TUBE_H * (1.0 - sq_y))
+		draw_bottle(pivot, 0.0, bands, steady, outline, glow, cap_col, cap_lift, Vector2(sq_x, sq_y))
+
+	# ---- the tube being poured out (tilted, drawn on top)
+	if animating and anim_from >= 0:
+		var v_left: float = anim_v0 - float(st["poured"])
+		var src_bands: Array = []
+		for item in make_bands(tubes[anim_from], 0, 0.0):
+			var b: Array = item
+			if float(b[1]) >= v_left - 0.5:
+				continue
+			b[2] = minf(float(b[2]), v_left)
+			src_bands.append(b)
+		draw_bottle(st["pos"], float(st["ang"]), src_bands, false, Color(1, 1, 1, 0.95))
+		draw_stream(st)
+
+	# ---- finished-tube sparkles
+	for item in fx_list:
+		var f: Array = item
+		draw_complete_fx(f[0], f[1], float(f[2]))
+
+	# ---- buttons
+	draw_icon_button(menu_rect, "grid", Color(0.38, 0.30, 0.80))
+	draw_icon_button(undo_rect, "undo", Color(0.20, 0.52, 0.96))
+	draw_icon_button(restart_rect, "restart", Color(0.98, 0.58, 0.16))
+
+	var left: int = MAX_EXTRA_TUBES - extra_tubes
+	var add_col := Color(0.25, 0.80, 0.40) if left > 0 else Color(0.35, 0.35, 0.48)
+	draw_button(add_rect, "+ TUBE", 28, add_col)
+	text_c(str(left) + " left", add_rect.position.y + add_rect.size.y + 28.0, 22,
+		Color(1, 1, 1, 0.7), add_rect.position.x, add_rect.size.x)
+
+	# ---- win banner and confetti
+	if won:
+		var a: float = clampf(reveal_t / 0.4, 0.0, 1.0)
+		text_c("LEVEL COMPLETE!", 1040.0, 46, Color(1.0, 0.9, 0.4, a))
+		draw_confetti()
+
+	# ---- boss intro banner
+	if boss_intro_t > 0.0:
+		var ba: float = clampf(minf(boss_intro_t, BOSS_INTRO_TIME - boss_intro_t) / 0.4, 0.0, 1.0)
+		draw_rect(Rect2(0, 560, SCREEN_W, 160), Color(0.3, 0.0, 0.05, 0.75 * ba))
+		text_c("BOSS LEVEL", 665.0, 64, Color(1.0, 0.45, 0.45, ba))
 	text_c("LEVEL " + str(current_level), 100.0, 52, Color.WHITE)
 	if fill_kind == "sand":
 		text_c("SAND LEVEL", 150.0, 28, Color(1.0, 0.82, 0.45))
